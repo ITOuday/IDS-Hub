@@ -1,3 +1,4 @@
+import { runExtras } from "./workspace-extras.server";
 import { runWorkspace, WorkspaceError } from "./workspaces.server";
 import { isJourney, type EmployeeSession } from "./journeys";
 import { isTaskStatus, type TeamMembership, type TeamTask } from "./team-work";
@@ -97,9 +98,11 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const readTeam = action === "team-work" && request.method === "GET";
   const readEmployees = action === "employee-directory" && request.method === "GET";
   const readWorkspace = action === "workspaces" && request.method === "GET";
+  const readExtras = action === "workspace-extras" && request.method === "GET";
+  const writeExtras = ["it-request", "it-status", "file-prepare", "file-finish", "file-download"].includes(action);
   const writeWorkspace = ["personal-work", "personal-status", "shared-work", "shared-edit", "shared-state"].includes(action);
-  const write = request.method === "POST" && (writeWorkspace || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
-  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !write) return respond({ message: "Page introuvable." }, 404);
+  const write = request.method === "POST" && (writeWorkspace || writeExtras || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
+  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -169,12 +172,21 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
         Prefer: "return=representation",
       },
     });
-    if (readWorkspace || writeWorkspace) {
+    if (readWorkspace || writeWorkspace || readExtras || writeExtras) {
       const privilegedRest = (path: string, init?: RequestInit) => fetch(settings.origin + "/rest/v1/" + path, {
         ...init,
         redirect: "error",
         headers: { apikey: settings.secretKey, "Content-Type": "application/json" },
       });
+      if (readExtras || writeExtras) {
+        const storage = (path: string, init?: RequestInit) => fetch(settings.origin + "/storage/v1/" + path, {
+          ...init,
+          redirect: "error",
+          headers: { apikey: settings.secretKey, "Content-Type": "application/json" },
+        });
+        return respond(await runExtras(action, readExtras ? {} : await readBody(request),
+          { userId: user.id, origin: settings.origin, rest, privilegedRest, storage }));
+      }
       return respond(await runWorkspace(action, readWorkspace ? {} : await readBody(request), { userId: user.id, rest, privilegedRest }));
     }
     if (readTeam) {

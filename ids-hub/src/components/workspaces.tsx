@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { CalendarDays, ChevronRight, FolderKanban, Lightbulb, ListChecks, Plus } from "lucide-react";
+import { CalendarDays, ChevronRight, FolderKanban, Headphones, LayoutDashboard, Lightbulb, ListChecks, Megaphone, Monitor, Plus, Video } from "lucide-react";
+import { DashboardOverview } from "./dashboard-overview";
+import { ContentFiles, ItDesk } from "./workspace-extras";
+import type { ContentFile, WorkspaceExtras } from "@/lib/workspace-extras";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
 import {
   sharedKinds, sharedStates, workspaceCategories,
   type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
 } from "@/lib/workspaces";
 
-type Region = "personal" | "shared";
+type Region = "overview" | "personal" | "shared" | "support";
 type SharedView = "projects" | "planning" | "ideas" | "review";
 type FormMode = "task" | "activity" | SharedKind;
 
@@ -16,6 +19,7 @@ const sharedViews = [
   { id: "ideas", title: "Boîte à idées", icon: Lightbulb },
   { id: "review", title: "Validations", icon: ListChecks },
 ] as const;
+const categoryIcons = { digital: Monitor, it: Headphones, marketing: Megaphone, tracking: ListChecks, content: Video, social: Megaphone, events: CalendarDays, campaign: FolderKanban };
 const fallbackCategories = [["tracking", "Mon travail", "Tâches et activités"]] as const;
 
 function formatDate(value: string) {
@@ -28,7 +32,9 @@ export function Workspaces({ journey, onExpired, teamTasks }: {
   teamTasks: ReactNode;
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
-  const [region, setRegion] = useState<Region>("personal");
+  const [region, setRegion] = useState<Region>("overview");
+  const [extras, setExtras] = useState<WorkspaceExtras | null>(null);
+  const [extrasError, setExtrasError] = useState("");
   const [view, setView] = useState<SharedView>("projects");
   const [category, setCategory] = useState("");
   const [mode, setMode] = useState<FormMode | null>(null);
@@ -45,8 +51,25 @@ export function Workspaces({ journey, onExpired, teamTasks }: {
         if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
         else setError(accessError(failure));
       });
+    accessRequest<WorkspaceExtras>("workspace-extras").then((data) => {
+      if (active) { setExtras(data); setExtrasError(""); }
+    }).catch((failure: unknown) => {
+      if (active) setExtrasError(accessError(failure));
+    });
     return () => { active = false; };
   }, [onExpired, retry]);
+
+  async function reloadExtras() {
+    setExtras(await accessRequest<WorkspaceExtras>("workspace-extras"));
+    setExtrasError("");
+  }
+
+  function navigate(destination: Region, section?: SharedView) {
+    setRegion(destination);
+    if (section && destination === "shared") setView(section);
+    setMode(null);
+    setError("");
+  }
 
   async function run(action: string, data: object): Promise<boolean> {
     setError("");
@@ -96,24 +119,42 @@ export function Workspaces({ journey, onExpired, teamTasks }: {
   return (
     <div className="direction-workspace">
       <nav className="direction-nav" aria-label="Espaces de travail">
-        <button type="button" aria-pressed={region === "personal"} disabled={busy}
-          onClick={() => { setRegion("personal"); setMode(null); }}>Mon espace</button>
-        {workspace.sharedTeamId && <button type="button" aria-pressed={region === "shared"} disabled={busy}
-          onClick={() => { setRegion("shared"); setMode(null); }}>Marketing & Digitalisation</button>}
+        <button type="button" aria-pressed={region === "overview"} disabled={busy} onClick={() => navigate("overview")}>
+          <LayoutDashboard size={16} aria-hidden="true" /> Vue d’ensemble
+        </button>
+        <button type="button" aria-pressed={region === "personal"} disabled={busy} onClick={() => navigate("personal")}>
+          <ListChecks size={16} aria-hidden="true" /> Mon espace
+        </button>
+        {workspace.sharedTeamId && <button type="button" aria-pressed={region === "shared"} disabled={busy} onClick={() => navigate("shared")}>
+          <FolderKanban size={16} aria-hidden="true" /> Marketing & Digitalisation
+        </button>}
+        <button type="button" aria-pressed={region === "support"} disabled={busy} onClick={() => navigate("support")}>
+          <Headphones size={16} aria-hidden="true" /> Support IT
+        </button>
       </nav>
       {error && <p className="form-notice" role="alert">{error}{" "}
         <button className="text-button" type="button" disabled={busy}
           onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
       </p>}
-      {region === "personal" ? (
+      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} navigate={navigate} />
+        : region === "support" ? (
+          extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
+            : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}
+              {extrasError && <button type="button" className="text-button" onClick={() => {
+                setExtrasError(""); setRetry((value) => value + 1);
+              }}>Réessayer</button>}
+            </p>
+        ) : region === "personal" ? (
         <>
           <div className="direction-areas" aria-label="Rubriques de votre espace">
-            {groups.map(([key, title, description]) => (
-              <button type="button" key={key} disabled={busy} aria-pressed={category === key}
+            {groups.map(([key, title, description]) => {
+              const Icon = categoryIcons[key];
+              return <button type="button" key={key} disabled={busy} aria-pressed={category === key}
                 onClick={() => { setCategory(category === key ? "" : key); setMode(null); }}>
-                <strong>{title}</strong><span>{description}</span><ChevronRight size={15} aria-hidden="true" />
-              </button>
-            ))}
+                <span className="ids-area-icon"><Icon size={17} aria-hidden="true" /></span>
+                <strong>{title}</strong><span>{description}</span><ChevronRight className="ids-area-chevron" size={15} aria-hidden="true" />
+              </button>;
+            })}
           </div>
           <div className="direction-section-header">
             <h2>{groups.find(([key]) => key === category)?.[1] ?? "Mon travail"}</h2>
@@ -162,7 +203,12 @@ export function Workspaces({ journey, onExpired, teamTasks }: {
           ) : (
             <div className="direction-shared-list">
               {shown.length === 0 && <p>{view === "review" ? "Aucun contenu préparé." : view === "ideas" ? "Aucune idée proposée." : "Aucun projet ni campagne."}</p>}
-              {shown.map((item) => <SharedCard key={item.id} item={item} workspace={workspace} busy={busy} run={run} />)}
+              {view === "review" && extrasError && <p className="form-notice" role="alert">{extrasError}{" "}
+                <button type="button" className="text-button" onClick={() => setRetry((value) => value + 1)}>Réessayer</button>
+              </p>}
+              {shown.map((item) => <SharedCard key={item.id} item={item} workspace={workspace} busy={busy} run={run}
+                files={extras?.files.filter((file) => file.item_id === item.id) ?? []}
+                allowFiles={!!extras} reloadFiles={reloadExtras} onExpired={onExpired} />)}
             </div>
           )}
         </>
@@ -223,8 +269,9 @@ function PersonalList({ title, items, busy, onStatus }: {
   </section>;
 }
 
-function SharedCard({ item, workspace, busy, run }: {
+function SharedCard({ item, workspace, busy, run, files, allowFiles, reloadFiles, onExpired }: {
   item: SharedEntry; workspace: WorkspaceData; busy: boolean; run: (action: string, data: object) => Promise<boolean>;
+  files: ContentFile[]; allowFiles: boolean; reloadFiles: () => Promise<void>; onExpired: (message?: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -272,11 +319,13 @@ function SharedCard({ item, workspace, busy, run }: {
         onClick={() => change(item.status === "open" ? "complete" : "reopen")}>
         {item.status === "open" ? "Marquer comme terminé" : "Rouvrir"}
       </button>}
+      {content && allowFiles && <ContentFiles itemId={item.id} files={files} canUpload={draft && (creator || workspace.lead)}
+        onChange={reloadFiles} onExpired={onExpired} />}
       {content && !workspace.lead && creator && draft && <div className="direction-actions">
-        <button type="button" className="sign-in-button" disabled={busy || !item.details.trim()} onClick={() => change("submit")}>
+        <button type="button" className="sign-in-button" disabled={busy || (!item.details.trim() && files.length === 0)} onClick={() => change("submit")}>
           Soumettre pour validation
         </button>
-        {!item.details.trim() && <span className="text-muted-foreground">Ajoutez un brouillon ou un lien.</span>}
+        {!item.details.trim() && files.length === 0 && <span className="text-muted-foreground">Ajoutez un brouillon, un lien ou un fichier.</span>}
       </div>}
       {reviewing && <div className="direction-review">
         <label className="team-field">Retour sur le contenu<textarea rows={2} maxLength={1500} value={feedback}

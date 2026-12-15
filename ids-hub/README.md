@@ -42,4 +42,10 @@ The designated app administrator can open **Gérer les salariés** to edit a man
 
 Apply the Marketing & Digitalisation migration in `supabase/migrations` after the team and employee-admin migrations. The shared workspace uses the active memberships of the team with slug `digital-communication`. Personal tasks and activity records are visible only to their owner. Group deadlines drive the editorial calendar from the same shared project, campaign and content records.
 
-Active members can propose ideas and create projects. Leads can create campaigns and review submitted content. A member can submit their draft copy or a link, revise it after feedback, and mark approved content as published once published externally. Review transitions and feedback are recorded together. File uploads, media libraries, publishing integrations, and IT request intake are outside this release.
+Active members can propose ideas and create projects. Leads can create campaigns and review submitted content. A member can submit their draft copy or a link, revise it after feedback, and mark approved content as published once published externally. Review transitions and feedback are recorded together. Media libraries and publishing integrations are outside this release.
+
+## Overview, IT requests, and private review files
+
+The overview uses live personal task counts, shared review statuses, IT requests and deadlines. IT requests are visible to their author and to the IT operator. Provision the operator by adding their Auth UUID to `public.ids_it_operators`.
+
+Content attachments use the private `ids-content-private` Supabase Storage bucket. The app signs a direct upload for one reserved attachment, verifies its Storage size and MIME type before linking it to the content, and issues short-lived preview or download URLs only to users with current access. Supported files are JPEG, PNG, WebP, PDF and MP4, up to 6 MiB per file and 10 files per content item. Larger assets can use the existing draft-link field.
