@@ -47,12 +47,12 @@ export const journeys = {
   digital: {
     label: "IT, digitalisation et communication",
     title: "Prioriser les projets numériques",
-    description: "Suivez vos demandes de support, projets web et automatisations. Retrouvez aussi les priorités de communication suivies avec votre équipe.",
+    description: "Retrouvez vos priorités de développement, d’automatisation et de support. Dans l’espace équipe, attribuez les actions de communication et suivez leur avancement.",
   },
   marketing: {
     label: "Marketing et communication",
     title: "Organiser les actions de communication",
-    description: "Regroupez vos priorités de contenu, d’emailing et d’événements pour suivre les supports à préparer et les échéances.",
+    description: "Retrouvez les contenus, campagnes, supports et préparatifs d’événements qui vous sont confiés. Vous pouvez faire avancer vos tâches et consulter les informations partagées avec vous.",
   },
 } as const;
 

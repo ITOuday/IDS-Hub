@@ -1,33 +1,17 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, LogOut, UserPlus } from "lucide-react";
 import { IdsLogo } from "@/components/ids-logo";
 import { journeys, type EmployeeSession } from "@/lib/journeys";
+import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
+import type { TeamWorkspaceData } from "@/lib/team-work";
+import { TeamWorkspace } from "./team-workspace";
 
-export class AccessRequestError extends Error {
-  readonly status: number;
+export { accessError, accessRequest } from "@/lib/access-client";
 
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
-export async function accessRequest<T>(action: string, body?: object): Promise<T> {
-  const response = await fetch("/api/ids-access/" + action, body === undefined ? undefined : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    throw new AccessRequestError(response.status, data?.message ?? "Le service de connexion est momentanément indisponible.");
-  }
-  return data as T;
-}
-
-export function accessError(error: unknown) {
-  return error instanceof AccessRequestError ? error.message : "Une erreur est survenue. Réessayez.";
-}
+const teamFocus = {
+  digital: ["Applications internes et sites web", "Automatisation et support IT / commercial", "Coordination digitale et communication"],
+  marketing: ["Contenus et campagnes", "Événements et supports de communication", "Diffusion LinkedIn, YouTube et emailing"],
+};
 
 type Props = {
   account: EmployeeSession;
@@ -38,7 +22,6 @@ type Props = {
 export function EmployeeAccess({ account, onUpdate, onLeave }: Props) {
   const [step, setStep] = useState(0);
   const [replay, setReplay] = useState(false);
-  const [adminForm, setAdminForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const journey = journeys[account.journey];
@@ -54,7 +37,7 @@ export function EmployeeAccess({ account, onUpdate, onLeave }: Props) {
     },
     {
       title: "Votre travail au quotidien",
-      description: "Une tâche correspond à un travail à faire. Une activité correspond à un travail réalisé, par exemple un appel, une visite ou une livraison. Au fil des prochaines étapes, ces informations serviront à suivre vos échéances et à préparer vos rapports.",
+      description: "Une fois rattaché à une équipe, retrouvez les tâches qui vous sont confiées et leurs échéances. Mettez le statut à jour au fur et à mesure. Les tâches qui vous sont partagées restent consultables en lecture.",
     },
   ];
 
@@ -111,28 +94,73 @@ export function EmployeeAccess({ account, onUpdate, onLeave }: Props) {
           </div>
         </section>
       ) : (
-        <section className="access-card" aria-labelledby="space-title">
-          <span className="eyebrow"><span /> {journey.label}</span>
-          <h1 id="space-title">Bonjour, {account.name}</h1>
-          <p>{account.email}</p>
-          <div className="access-actions">
-            <button className="text-button" type="button" onClick={() => { setReplay(true); setStep(0); }}>
-              Revoir le guide
-            </button>
-            {account.isAdmin && <button className="sign-in-button" type="button" aria-expanded={adminForm}
-              aria-controls="employee-form" onClick={() => setAdminForm(!adminForm)}>
-              {adminForm ? "Fermer le formulaire" : "Créer un compte salarié"} <UserPlus size={18} />
-            </button>}
-          </div>
-          {error && <p className="form-notice" role="alert">{error}</p>}
-          {account.isAdmin && adminForm && <EmployeeForm onExpired={onLeave} />}
-        </section>
+        <EmployeeHome account={account} error={error} onExpired={onLeave}
+          onReplay={() => { setError(""); setReplay(true); setStep(0); }} />
       )}
     </main>
   );
 }
 
-function EmployeeForm({ onExpired }: { onExpired: (message?: string) => void }) {
+function EmployeeHome({ account, error, onReplay, onExpired }: {
+  account: EmployeeSession;
+  error: string;
+  onReplay: () => void;
+  onExpired: (message?: string) => void;
+}) {
+  const [adminForm, setAdminForm] = useState(false);
+  const [data, setData] = useState<TeamWorkspaceData | null>(null);
+  const [teamError, setTeamError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    accessRequest<TeamWorkspaceData>("team-work").then((response) => {
+      if (active) setData(response);
+    }).catch((failure: unknown) => {
+      if (!active) return;
+      if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
+      else setTeamError(accessError(failure));
+    });
+    return () => { active = false; };
+  }, [reload, onExpired]);
+
+  const managedTeams = (data?.teams ?? []).filter((team) =>
+    data?.memberships.some((member) => member.team_id === team.id
+      && member.user_id === data.userId && member.membership_role === "lead"));
+  const displayName = data?.memberships.find((member) => member.user_id === data.userId)?.display_name ?? account.name;
+  const focus = account.journey === "digital" || account.journey === "marketing" ? teamFocus[account.journey] : [];
+  return (
+    <section className="access-card team-home" aria-labelledby="space-title">
+      <span className="eyebrow"><span /> {journeys[account.journey].label}</span>
+      <h1 id="space-title">Bonjour, {displayName}</h1>
+      {focus.length > 0 && <ul className="team-focus" aria-label="Vos responsabilités">
+        {focus.map((item) => <li key={item}>{item}</li>)}
+      </ul>}
+      <div className="access-actions">
+        <button className="text-button" type="button" onClick={onReplay}>Revoir le guide</button>
+        {account.isAdmin && <button className="sign-in-button" type="button" aria-expanded={adminForm}
+          aria-controls="employee-form" onClick={() => setAdminForm(!adminForm)}>
+          {adminForm ? "Fermer le formulaire" : "Créer un compte salarié"} <UserPlus size={18} />
+        </button>}
+      </div>
+      {error && <p className="form-notice" role="alert">{error}</p>}
+      {teamError && <p className="form-notice" role="alert">{teamError}{" "}
+        <button className="text-button" onClick={() => { setTeamError(""); setReload(reload + 1); }}>Réessayer</button>
+      </p>}
+      {account.isAdmin && adminForm && <EmployeeForm onExpired={onExpired} teams={managedTeams}
+        onCreated={() => { setTeamError(""); setReload((value) => value + 1); }} />}
+      {data ? <TeamWorkspace data={data} onChange={setData} onExpired={onExpired}
+        onRefresh={() => { setTeamError(""); setReload((value) => value + 1); }} />
+        : !teamError && <p role="status">Chargement de votre espace…</p>}
+    </section>
+  );
+}
+
+function EmployeeForm({ onExpired, teams, onCreated }: {
+  onExpired: (message?: string) => void;
+  teams: TeamWorkspaceData["teams"];
+  onCreated: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState("");
@@ -148,6 +176,7 @@ function EmployeeForm({ onExpired }: { onExpired: (message?: string) => void }) 
       const result = await accessRequest<{ email: string }>("employees", data);
       form.reset();
       setCreated(result.email);
+      onCreated();
     } catch (failure) {
       if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
       else setError(accessError(failure));
@@ -169,6 +198,12 @@ function EmployeeForm({ onExpired }: { onExpired: (message?: string) => void }) 
             {Object.entries(journeys).map(([key, journey]) => <option value={key} key={key}>{journey.label}</option>)}
           </select>
         </label>
+        {teams.length > 0 && <label>Équipe (facultatif)
+          <select name="teamId" defaultValue="">
+            <option value="">Aucune équipe</option>
+            {teams.map((team) => <option value={team.id} key={team.id}>{team.name}</option>)}
+          </select>
+        </label>}
         <label>Message de bienvenue (facultatif)<textarea name="welcomeNote" rows={3} maxLength={350} /></label>
         <button className="sign-in-button" type="submit">{busy ? "Création en cours…" : "Créer le compte"} <ArrowRight size={18} /></button>
       </fieldset>

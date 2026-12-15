@@ -1,4 +1,5 @@
 import { isJourney, type EmployeeSession } from "./journeys";
+import { isTaskStatus, type TeamMembership, type TeamTask } from "./team-work";
 
 const cookieName = "__Host-ids_session";
 const basePath = "/api/ids-access";
@@ -79,7 +80,7 @@ function snapshot(user: SupabaseUser, adminId: string): EmployeeSession | null {
 
 async function readBody(request: Request) {
   const raw = await request.text();
-  if (raw.length > 4096) throw new AccessError(413, "Le formulaire est trop long.");
+  if (raw.length > 12000) throw new AccessError(413, "Le formulaire est trop long.");
   try {
     const data: unknown = JSON.parse(raw);
     if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
@@ -92,8 +93,9 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   if (!url.pathname.startsWith(basePath + "/")) return null;
   const action = url.pathname.slice(basePath.length + 1);
   const readSession = action === "session" && request.method === "GET";
-  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees"].includes(action);
-  if (!readSession && !write) return respond({ message: "Page introuvable." }, 404);
+  const readTeam = action === "team-work" && request.method === "GET";
+  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status"].includes(action);
+  if (!readSession && !readTeam && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -153,6 +155,73 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     if (readSession) return respond({ account }, 200, token && !account ? sessionCookie("", 0) : undefined);
     if (!user || !account) throw new AccessError(401, "Votre session a expiré. Reconnectez-vous.");
 
+    const rest = (path: string, init?: RequestInit) => fetch(settings.origin + "/rest/v1/" + path, {
+      ...init,
+      redirect: "error",
+      headers: {
+        apikey: settings.publishableKey,
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
+    });
+    if (readTeam) {
+      const [teams, memberships, tasks] = await Promise.all([
+        rest("ids_teams?select=id,name&order=name"),
+        rest("ids_team_memberships?select=team_id,user_id,display_name,membership_role&order=display_name"),
+        rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status&order=created_at.desc"),
+      ]);
+      if (!teams.ok || !memberships.ok || !tasks.ok) {
+        throw new AccessError(503, "L’espace équipe est momentanément indisponible.");
+      }
+      return respond({
+        userId: user.id,
+        teams: await teams.json(),
+        memberships: await memberships.json(),
+        tasks: await tasks.json(),
+      });
+    }
+
+    if (action === "tasks") {
+      const input = await readBody(request);
+      const { teamId, assigneeId, sharedWithId, dueOn } = input;
+      const title = typeof input.title === "string" ? input.title.trim() : "";
+      const description = typeof input.description === "string" ? input.description.trim() : "";
+      if (typeof teamId !== "string" || !uuidPattern.test(teamId)
+        || typeof assigneeId !== "string" || !uuidPattern.test(assigneeId)
+        || (sharedWithId !== null && (typeof sharedWithId !== "string" || !uuidPattern.test(sharedWithId) || sharedWithId === assigneeId))
+        || (dueOn !== null && (typeof dueOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || Number.isNaN(Date.parse(dueOn))
+          || new Date(dueOn).toISOString().slice(0, 10) !== dueOn))
+        || !title || title.length > 120 || description.length > 1600) {
+        throw new AccessError(400, "Vérifiez le titre, le destinataire et l’échéance.");
+      }
+      const result = await rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status", {
+        method: "POST",
+        body: JSON.stringify({ team_id: teamId, assignee_id: assigneeId, shared_with_id: sharedWithId, title, description, due_on: dueOn }),
+      });
+      if (result.status === 401 || result.status === 403) {
+        throw new AccessError(403, "Seul le responsable de cette équipe peut créer une tâche.");
+      }
+      if (result.status === 409) throw new AccessError(400, "Choisissez un membre de cette équipe.");
+      if (!result.ok) throw new AccessError(503, "La tâche n’a pas pu être créée. Réessayez.");
+      const [task] = await result.json() as TeamTask[];
+      return respond({ task }, 201);
+    }
+
+    if (action === "task-status") {
+      const input = await readBody(request);
+      if (typeof input.taskId !== "string" || !uuidPattern.test(input.taskId) || !isTaskStatus(input.status)) {
+        throw new AccessError(400, "Vérifiez le statut de la tâche.");
+      }
+      const result = await rest("ids_team_tasks?id=eq." + input.taskId + "&select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status", {
+        method: "PATCH", body: JSON.stringify({ status: input.status }),
+      });
+      if (!result.ok) throw new AccessError(503, "Le statut n’a pas pu être enregistré. Réessayez.");
+      const [task] = await result.json() as TeamTask[];
+      if (!task) throw new AccessError(404, "Vous pouvez modifier uniquement les tâches qui vous sont attribuées.");
+      return respond({ task });
+    }
+
     if (action === "complete") {
       if (!account.onboardingComplete) {
         const result = await admin("/admin/users/" + user.id, "PUT", {
@@ -174,9 +243,23 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       || password.length < 12 || passwordBytes > 72 || !isJourney(input.journey) || welcomeNote.length > 350) {
       throw new AccessError(400, "Vérifiez le nom, l’e-mail, le rôle et le mot de passe (12 caractères minimum, 72 octets maximum).");
     }
+    const teamId = typeof input.teamId === "string" ? input.teamId : "";
+    if (teamId) {
+      if (!uuidPattern.test(teamId)) throw new AccessError(400, "Choisissez une équipe valide.");
+      const response = await rest("ids_team_memberships?select=team_id&team_id=eq." + teamId
+        + "&user_id=eq." + user.id + "&membership_role=eq.lead");
+      if (!response.ok) throw new AccessError(503, "L’équipe n’a pas pu être vérifiée.");
+      const memberships = await response.json() as Pick<TeamMembership, "team_id">[];
+      if (!memberships.length) throw new AccessError(403, "Vous ne pouvez pas inscrire un salarié dans cette équipe.");
+    }
     const result = await admin("/admin/users", "POST", {
       email, password, email_confirm: true,
-      app_metadata: { ids_name: name, ids_journey: input.journey, ids_welcome_note: welcomeNote },
+      app_metadata: {
+        ids_name: name,
+        ids_journey: input.journey,
+        ids_welcome_note: welcomeNote,
+        ...(teamId ? { ids_team_id: teamId } : {}),
+      },
     });
     if (!result.ok) {
       const error = await result.json().catch(() => ({})) as { code?: string; error_code?: string };

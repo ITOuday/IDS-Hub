@@ -29,3 +29,9 @@ Keep runtime values out of GitHub and client-prefixed environment variables. Use
 ## Checks
 
 Run `npm test` and `npm run build` from `ids-hub`. In a connected test deployment, verify first-time sign-in, onboarding completion across browser sessions, private employee creation, rejected public and employee provisioning attempts, and sign-out.
+
+## Team workspace
+
+Apply the team migration from `supabase/migrations` to the environment's Supabase project before building the branch. Bootstrap teams and their lead memberships in Supabase using the lead's Auth user UUID. Account creation can attach an employee to a team led by the administrator. Existing Auth accounts can be attached by adding a membership for their UUID.
+
+A lead creates and follows team tasks. The assignee updates their own status. A lead can explicitly share a task with one other member when creating it. Sharing grants read-only access. Postgres policies enforce team membership and per-task visibility, and authenticated clients can update only the status column.

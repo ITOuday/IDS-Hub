@@ -284,3 +284,28 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 .access-card .form-notice { color: var(--primary); background: var(--background); }
 .access-card .access-success { background: var(--background); padding: 12px; overflow-wrap: anywhere; }
 @media (max-width: 400px) { .access-actions { flex-wrap: wrap; } }
+
+.team-home { width: min(100% - 32px, 980px); }
+.team-focus { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 20px 0 0; }
+.team-focus li { border: 1px solid var(--border); background: var(--background); padding: 5px 9px; border-radius: 4px; font-size: 12px; }
+.team-workspace { border-top: 1px solid var(--border); margin-top: 28px; padding-top: 26px; }
+.team-toolbar, .team-task-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.team-workspace h2 { font-size: 24px; font-weight: 550; letter-spacing: -.5px; }
+.team-toolbar .sign-in-button { width: auto; gap: 12px; }
+.team-task-form { margin-top: 18px; border: 1px solid var(--border); background: var(--background); padding: 20px; border-radius: 5px; }
+.team-task-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.team-task-form legend { font-weight: 600; margin-bottom: 14px; }
+.team-task-form .sign-in-button { width: auto; gap: 12px; }
+.team-field { display: grid; gap: 6px; margin-bottom: 14px; font-size: 13px; }
+.team-field select, .team-field textarea, .team-task-meta select { padding: 8px 10px; border: 1px solid var(--input); border-radius: 5px; background: var(--background); color: var(--foreground); }
+.team-field select:focus-visible, .team-field textarea:focus-visible, .team-task-meta select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.team-form-row, .team-task-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.team-task-columns { margin-top: 24px; align-items: start; }
+.team-task-list h3 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.team-task { background: var(--background); border: 1px solid var(--border); padding: 14px; border-radius: 5px; margin-top: 8px; }
+.team-task h4 { font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.team-task .team-task-description { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
+.team-task-meta { justify-content: flex-start; margin-top: 12px; font-size: 12px; color: var(--muted-foreground); }
+.team-status { padding: 3px 7px; border: 1px solid var(--border); border-radius: 4px; }
+.team-task-list .team-empty { font-size: 13px; padding: 10px 0; }
+@media (max-width: 650px) { .team-form-row, .team-task-columns { grid-template-columns: 1fr; } }
