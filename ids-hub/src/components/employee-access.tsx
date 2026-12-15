@@ -5,6 +5,7 @@ import { journeys, type EmployeeSession } from "@/lib/journeys";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
 import type { TeamWorkspaceData } from "@/lib/team-work";
 import { TeamWorkspace } from "./team-workspace";
+import { EmployeeDirectory } from "./employee-directory";
 
 export { accessError, accessRequest } from "@/lib/access-client";
 
@@ -107,7 +108,7 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
   onReplay: () => void;
   onExpired: (message?: string) => void;
 }) {
-  const [adminForm, setAdminForm] = useState(false);
+  const [adminPanel, setAdminPanel] = useState<"create" | "directory" | null>(null);
   const [data, setData] = useState<TeamWorkspaceData | null>(null);
   const [teamError, setTeamError] = useState("");
   const [reload, setReload] = useState(0);
@@ -126,7 +127,7 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
 
   const managedTeams = (data?.teams ?? []).filter((team) =>
     data?.memberships.some((member) => member.team_id === team.id
-      && member.user_id === data.userId && member.membership_role === "lead"));
+      && member.user_id === data.userId && member.membership_role === "lead" && member.is_active));
   const displayName = data?.memberships.find((member) => member.user_id === data.userId)?.display_name ?? account.name;
   const focus = account.journey === "digital" || account.journey === "marketing" ? teamFocus[account.journey] : [];
   return (
@@ -138,16 +139,24 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
       </ul>}
       <div className="access-actions">
         <button className="text-button" type="button" onClick={onReplay}>Revoir le guide</button>
-        {account.isAdmin && <button className="sign-in-button" type="button" aria-expanded={adminForm}
-          aria-controls="employee-form" onClick={() => setAdminForm(!adminForm)}>
-          {adminForm ? "Fermer le formulaire" : "Créer un compte salarié"} <UserPlus size={18} />
-        </button>}
+        {account.isAdmin && <div className="team-toolbar">
+          <button className="text-button" type="button" aria-expanded={adminPanel === "directory"}
+            aria-controls="employee-directory" onClick={() => setAdminPanel(adminPanel === "directory" ? null : "directory")}>
+            Gérer les salariés
+          </button>
+          <button className="sign-in-button" type="button" aria-expanded={adminPanel === "create"}
+            aria-controls="employee-form" onClick={() => setAdminPanel(adminPanel === "create" ? null : "create")}>
+            Créer un compte salarié <UserPlus size={18} />
+          </button>
+        </div>}
       </div>
       {error && <p className="form-notice" role="alert">{error}</p>}
       {teamError && <p className="form-notice" role="alert">{teamError}{" "}
         <button className="text-button" onClick={() => { setTeamError(""); setReload(reload + 1); }}>Réessayer</button>
       </p>}
-      {account.isAdmin && adminForm && <EmployeeForm onExpired={onExpired} teams={managedTeams}
+      {account.isAdmin && adminPanel === "directory" && <EmployeeDirectory onExpired={onExpired}
+        onUpdate={() => { setTeamError(""); setReload((value) => value + 1); }} />}
+      {account.isAdmin && adminPanel === "create" && <EmployeeForm onExpired={onExpired} teams={managedTeams}
         onCreated={() => { setTeamError(""); setReload((value) => value + 1); }} />}
       {data ? <TeamWorkspace data={data} onChange={setData} onExpired={onExpired}
         onRefresh={() => { setTeamError(""); setReload((value) => value + 1); }} />

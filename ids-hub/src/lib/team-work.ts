@@ -15,6 +15,7 @@ export type TeamMembership = {
   user_id: string;
   display_name: string;
   membership_role: "lead" | "member";
+  is_active: boolean;
 };
 
 export type TeamTask = {

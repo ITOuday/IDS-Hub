@@ -94,8 +94,9 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const action = url.pathname.slice(basePath.length + 1);
   const readSession = action === "session" && request.method === "GET";
   const readTeam = action === "team-work" && request.method === "GET";
-  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status"].includes(action);
-  if (!readSession && !readTeam && !write) return respond({ message: "Page introuvable." }, 404);
+  const readEmployees = action === "employee-directory" && request.method === "GET";
+  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action);
+  if (!readSession && !readTeam && !readEmployees && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -168,7 +169,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     if (readTeam) {
       const [teams, memberships, tasks] = await Promise.all([
         rest("ids_teams?select=id,name&order=name"),
-        rest("ids_team_memberships?select=team_id,user_id,display_name,membership_role&order=display_name"),
+        rest("ids_team_memberships?select=team_id,user_id,display_name,membership_role,is_active&order=display_name"),
         rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status&order=created_at.desc"),
       ]);
       if (!teams.ok || !memberships.ok || !tasks.ok) {
@@ -232,7 +233,70 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       return respond({ account: { ...account, onboardingComplete: true } });
     }
 
-    if (!account.isAdmin) throw new AccessError(403, "Seul l’administrateur peut créer des comptes.");
+    if (!account.isAdmin) throw new AccessError(403, "Seul l’administrateur peut gérer les comptes.");
+    const readAdminData = (path: string) => fetch(settings.origin + "/rest/v1/" + path, {
+      redirect: "error",
+      headers: { apikey: settings.secretKey },
+    });
+
+    if (readEmployees) {
+      const [teamResponse, membershipResponse] = await Promise.all([
+        readAdminData("ids_teams?select=id,name&order=name"),
+        readAdminData("ids_team_memberships?select=team_id,user_id&is_active=eq.true"),
+      ]);
+      if (!teamResponse.ok || !membershipResponse.ok) throw new AccessError(503, "La liste des salariés est indisponible.");
+      const memberships = await membershipResponse.json() as Array<Pick<TeamMembership, "team_id" | "user_id">>;
+      const employees = [];
+      for (let page = 1; ; page += 1) {
+        const response = await auth("/admin/users?per_page=100&page=" + page, settings.secretKey, undefined);
+        if (!response.ok) throw new AccessError(503, "La liste des salariés est indisponible.");
+        const { users } = await response.json() as { users: SupabaseUser[] };
+        for (const employee of users) {
+          if (employee.id === settings.adminId || !isJourney(employee.app_metadata?.ids_journey)) continue;
+          const details = snapshot(employee, settings.adminId);
+          if (details) employees.push({
+            id: employee.id, name: details.name, email: details.email, journey: details.journey,
+            welcomeNote: details.welcomeNote,
+            teamIds: memberships.filter((member) => member.user_id === employee.id).map((member) => member.team_id),
+          });
+        }
+        if (users.length < 100) break;
+      }
+      employees.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+      return respond({ employees, teams: await teamResponse.json() });
+    }
+
+    if (action === "employee-update") {
+      const input = await readBody(request);
+      const employeeId = input.employeeId;
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const welcomeNote = typeof input.welcomeNote === "string" ? input.welcomeNote.trim() : "";
+      const teamIds = input.teamIds;
+      if (typeof employeeId !== "string" || !uuidPattern.test(employeeId) || employeeId === settings.adminId
+        || !name || name.length > 100 || welcomeNote.length > 350 || !isJourney(input.journey)
+        || !Array.isArray(teamIds) || teamIds.length > 32
+        || !teamIds.every((id: unknown) => typeof id === "string" && uuidPattern.test(id))
+        || new Set(teamIds).size !== teamIds.length) {
+        throw new AccessError(400, "Vérifiez le nom, le parcours et les équipes.");
+      }
+      const response = await auth("/admin/users/" + employeeId, settings.secretKey, undefined);
+      if (response.status === 404) throw new AccessError(404, "Ce compte salarié est introuvable.");
+      if (!response.ok) throw new AccessError(503, "Le compte salarié est momentanément indisponible.");
+      const employee = await response.json() as SupabaseUser;
+      if (!isJourney(employee.app_metadata?.ids_journey)) throw new AccessError(404, "Ce compte salarié est introuvable.");
+      if (teamIds.length) {
+        const teams = await readAdminData("ids_teams?select=id&id=in.(" + teamIds.join(",") + ")");
+        if (!teams.ok) throw new AccessError(503, "Les équipes n’ont pas pu être vérifiées.");
+        if ((await teams.json() as unknown[]).length !== teamIds.length) {
+          throw new AccessError(400, "Une équipe sélectionnée n’existe plus. Actualisez la liste.");
+        }
+      }
+      const result = await admin("/admin/users/" + employeeId, "PUT", {
+        app_metadata: { ids_name: name, ids_journey: input.journey, ids_welcome_note: welcomeNote, ids_team_ids: teamIds },
+      });
+      if (!result.ok) throw new AccessError(503, "La fiche salarié n’a pas pu être enregistrée.");
+      return respond({ employee: { id: employeeId, name, email: employee.email, journey: input.journey, welcomeNote, teamIds } });
+    }
     const input = await readBody(request);
     const name = typeof input.name === "string" ? input.name.trim() : "";
     const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
@@ -247,7 +311,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     if (teamId) {
       if (!uuidPattern.test(teamId)) throw new AccessError(400, "Choisissez une équipe valide.");
       const response = await rest("ids_team_memberships?select=team_id&team_id=eq." + teamId
-        + "&user_id=eq." + user.id + "&membership_role=eq.lead");
+        + "&user_id=eq." + user.id + "&membership_role=eq.lead&is_active=eq.true");
       if (!response.ok) throw new AccessError(503, "L’équipe n’a pas pu être vérifiée.");
       const memberships = await response.json() as Pick<TeamMembership, "team_id">[];
       if (!memberships.length) throw new AccessError(403, "Vous ne pouvez pas inscrire un salarié dans cette équipe.");

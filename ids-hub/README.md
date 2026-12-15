@@ -35,3 +35,5 @@ Run `npm test` and `npm run build` from `ids-hub`. In a connected test deploymen
 Apply the team migration from `supabase/migrations` to the environment's Supabase project before building the branch. Bootstrap teams and their lead memberships in Supabase using the lead's Auth user UUID. Account creation can attach an employee to a team led by the administrator. Existing Auth accounts can be attached by adding a membership for their UUID.
 
 A lead creates and follows team tasks. The assignee updates their own status. A lead can explicitly share a task with one other member when creating it. Sharing grants read-only access. Postgres policies enforce team membership and per-task visibility, and authenticated clients can update only the status column.
+
+The designated app administrator can open **Gérer les salariés** to edit a managed employee’s display name, onboarding guide, welcome note, and team memberships. A removed membership is kept inactive so historical task assignments remain intact, while database policies revoke access to that team's tasks and exclude inactive members from new assignments.

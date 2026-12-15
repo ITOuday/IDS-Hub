@@ -309,3 +309,9 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 .team-status { padding: 3px 7px; border: 1px solid var(--border); border-radius: 4px; }
 .team-task-list .team-empty { font-size: 13px; padding: 10px 0; }
 @media (max-width: 650px) { .team-form-row, .team-task-columns { grid-template-columns: 1fr; } }
+
+.employee-edit-form .employee-team-options { border: 1px solid var(--border); padding: 8px 12px; margin-bottom: 14px; }
+.employee-edit-form .employee-team-options legend { font-size: 13px; margin-bottom: 0; }
+.employee-edit-form .employee-team-options label { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+.employee-edit-form .employee-team-options p { font-size: 12px; margin-top: 6px; }
+.team-home > .access-actions { flex-wrap: wrap; }

@@ -20,7 +20,8 @@ export function TeamWorkspace({ data, onChange, onExpired, onRefresh }: Props) {
   if (!team) return null;
 
   const teammates = data.memberships.filter((member) => member.team_id === teamId);
-  const isLead = teammates.some((member) => member.user_id === data.userId && member.membership_role === "lead");
+  const activeMembers = teammates.filter((member) => member.is_active);
+  const isLead = activeMembers.some((member) => member.user_id === data.userId && member.membership_role === "lead");
   const tasks = data.tasks.filter((task) => task.team_id === teamId);
   const mine = tasks.filter((task) => task.assignee_id === data.userId);
   const others = tasks.filter((task) => task.assignee_id !== data.userId);
@@ -96,18 +97,18 @@ export function TeamWorkspace({ data, onChange, onExpired, onRefresh }: Props) {
             <label className="team-field">Attribuer à
               <select name="assignee" value={assignee} required onChange={(event) => setAssignee(event.target.value)}>
                 <option value="" disabled>Choisir un membre</option>
-                {teammates.map((member) => <option key={member.user_id} value={member.user_id}>
+                {activeMembers.map((member) => <option key={member.user_id} value={member.user_id}>
                   {member.user_id === data.userId ? "Moi" : member.display_name}
                 </option>)}
               </select>
             </label>
             <label className="team-field">Échéance<input name="dueOn" type="date" /></label>
           </div>
-          {teammates.some((member) => member.user_id !== data.userId && member.user_id !== assignee) &&
+          {activeMembers.some((member) => member.user_id !== data.userId && member.user_id !== assignee) &&
             <label className="team-field">Partager en lecture (facultatif)
               <select key={assignee} name="shareWith" defaultValue="">
                 <option value="">Personne</option>
-                {teammates.filter((member) => member.user_id !== data.userId && member.user_id !== assignee)
+                {activeMembers.filter((member) => member.user_id !== data.userId && member.user_id !== assignee)
                   .map((member) => <option value={member.user_id} key={member.user_id}>{member.display_name}</option>)}
               </select>
             </label>}
