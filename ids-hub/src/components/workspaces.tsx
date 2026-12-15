@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarDays, ChevronRight, FolderKanban, Headphones, LayoutDashboard, Lightbulb, ListChecks, Megaphone, Monitor, Plus, Video } from "lucide-react";
 import { DashboardOverview } from "./dashboard-overview";
 import { ContentFiles, ItDesk } from "./workspace-extras";
+import type { TeamTask } from "@/lib/team-work";
 import type { ContentFile, WorkspaceExtras } from "@/lib/workspace-extras";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
 import {
@@ -26,10 +27,11 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("fr-TN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 }
 
-export function Workspaces({ journey, onExpired, teamTasks }: {
+export function Workspaces({ journey, onExpired, teamTasks, assignedTasks }: {
   journey: string;
   onExpired: (message?: string) => void;
   teamTasks: ReactNode;
+  assignedTasks: TeamTask[];
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
   const [region, setRegion] = useState<Region>("overview");
@@ -136,7 +138,7 @@ export function Workspaces({ journey, onExpired, teamTasks }: {
         <button className="text-button" type="button" disabled={busy}
           onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
       </p>}
-      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} navigate={navigate} />
+      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} navigate={navigate} />
         : region === "support" ? (
           extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
             : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}

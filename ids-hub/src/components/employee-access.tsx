@@ -151,7 +151,8 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
         onUpdate={() => { setTeamError(""); setReload((value) => value + 1); }} />}
       {account.isAdmin && adminPanel === "create" && <EmployeeForm onExpired={onExpired} teams={managedTeams}
         onCreated={() => { setTeamError(""); setReload((value) => value + 1); }} />}
-      <Workspaces journey={account.journey} onExpired={onExpired} teamTasks={
+      <Workspaces journey={account.journey} onExpired={onExpired}
+        assignedTasks={data ? data.tasks.filter((task) => task.assignee_id === data.userId) : []} teamTasks={
         data ? <TeamWorkspace data={data} onChange={setData} onExpired={onExpired}
           onRefresh={() => { setTeamError(""); setReload((value) => value + 1); }} /> : null
       } />

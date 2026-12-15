@@ -1,28 +1,33 @@
 import { ArrowUpRight, CalendarDays, CheckCircle2, Headphones, LayoutGrid, ListChecks } from "lucide-react";
 import { sharedStates, type WorkspaceData } from "@/lib/workspaces";
+import type { TeamTask } from "@/lib/team-work";
 import type { WorkspaceExtras } from "@/lib/workspace-extras";
 
 type Destination = "personal" | "shared" | "support";
 const dayLabel = new Intl.DateTimeFormat("fr-TN", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export function DashboardOverview({ data, extras, navigate }: {
+export function DashboardOverview({ data, extras, assignedTasks, navigate }: {
   data: WorkspaceData;
   extras: WorkspaceExtras | null;
+  assignedTasks: TeamTask[];
   navigate: (destination: Destination, section?: "planning" | "review") => void;
 }) {
   const tasks = data.personal.filter((entry) => entry.kind === "task");
-  const complete = tasks.filter((task) => task.status === "done").length;
-  const open = tasks.length - complete;
+  const taskCount = tasks.length + assignedTasks.length;
+  const complete = tasks.filter((task) => task.status === "done").length + assignedTasks.filter((task) => task.status === "done").length;
+  const open = taskCount - complete;
   const inReview = data.shared.filter((item) => item.kind === "content" && item.status === "submitted");
   const awaiting = data.lead ? inReview.length : inReview.filter((item) => item.creator_id === data.userId).length;
   const supportOpen = extras?.requests.filter((request) => request.status !== "resolved").length ?? null;
   const upcoming = [
     ...tasks.filter((entry) => entry.status !== "done" && entry.due_on)
       .map((entry) => ({ id: entry.id, title: entry.title, date: entry.due_on!, label: "Personnel", region: "personal" as const })),
+    ...assignedTasks.filter((entry) => entry.status !== "done" && entry.due_on)
+      .map((entry) => ({ id: entry.id, title: entry.title, date: entry.due_on!, label: "Équipe", region: "personal" as const })),
     ...data.shared.filter((entry) => entry.due_on && entry.status !== "published" && entry.status !== "done")
       .map((entry) => ({ id: entry.id, title: entry.title, date: entry.due_on!, label: "Marketing", region: "shared" as const })),
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
-  const ratio = tasks.length ? Math.round(100 * complete / tasks.length) : 0;
+  const ratio = taskCount ? Math.round(100 * complete / taskCount) : 0;
   const sharedDrafts = data.shared.filter((item) => item.kind === "content" && ["draft", "changes_requested"].includes(item.status)).length;
   const approved = data.shared.filter((item) => item.kind === "content" && ["approved", "published"].includes(item.status)).length;
   const reviewTotal = sharedDrafts + inReview.length + approved;
@@ -44,7 +49,7 @@ export function DashboardOverview({ data, extras, navigate }: {
       <div className="ids-dashboard-metrics">
         <button type="button" className="ids-metric" onClick={() => navigate("personal")}>
           <span className="ids-metric-icon"><ListChecks size={17} /></span><ArrowUpRight size={15} aria-hidden="true" />
-          <strong>{open}</strong><span>Tâches personnelles ouvertes</span>
+          <strong>{open}</strong><span>Mes tâches à traiter</span>
         </button>
         {data.sharedTeamId && <button type="button" className="ids-metric ids-metric-review" onClick={() => navigate("shared", "review")}>
           <span className="ids-metric-icon"><CheckCircle2 size={17} /></span><ArrowUpRight size={15} aria-hidden="true" />
@@ -70,13 +75,13 @@ export function DashboardOverview({ data, extras, navigate }: {
         <div className="ids-dashboard-stack">
           <section className="ids-dashboard-panel">
             <h3>Avancement personnel</h3>
-            {tasks.length ? <>
-              <div className="ids-progress" role="progressbar" aria-label="Tâches personnelles terminées"
+            {taskCount ? <>
+              <div className="ids-progress" role="progressbar" aria-label="Mes tâches terminées"
                 aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}>
                 <span style={{ width: ratio + "%" }} />
               </div>
-              <p className="ids-dashboard-caption">{complete} sur {tasks.length} tâches terminées</p>
-            </> : <p className="ids-dashboard-empty">Aucune tâche personnelle pour le moment.</p>}
+              <p className="ids-dashboard-caption">{complete} sur {taskCount} tâches terminées</p>
+            </> : <p className="ids-dashboard-empty">Aucune tâche personnelle ou attribuée pour le moment.</p>}
           </section>
           {data.sharedTeamId && <section className="ids-dashboard-panel">
             <h3>Suivi des contenus</h3>
