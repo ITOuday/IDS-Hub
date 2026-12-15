@@ -40,17 +40,17 @@ function setting(env: unknown, key: string) {
 
 function config(env: unknown) {
   const url = setting(env, "IDS_SUPABASE_URL");
-  const anonKey = setting(env, "IDS_SUPABASE_ANON_KEY");
-  const serviceKey = setting(env, "IDS_SUPABASE_SERVICE_ROLE_KEY");
+  const publishableKey = setting(env, "IDS_SUPABASE_PUBLISHABLE_KEY");
+  const secretKey = setting(env, "IDS_SUPABASE_SECRET_KEY");
   const adminId = setting(env, "IDS_ADMIN_USER_ID");
-  if (!url || !anonKey || !serviceKey || !adminId || !uuidPattern.test(adminId)) {
+  if (!url || !publishableKey || !secretKey || !adminId || !uuidPattern.test(adminId)) {
     throw new AccessError(503, "L’accès à IDS Hub est en cours de configuration.");
   }
   const endpoint = new URL(url);
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) {
     throw new AccessError(503, "La configuration d’IDS Hub est indisponible.");
   }
-  return { origin: endpoint.origin, anonKey, serviceKey, adminId };
+  return { origin: endpoint.origin, publishableKey, secretKey, adminId };
 }
 
 function tokenFrom(request: Request) {
@@ -101,14 +101,18 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
 
   try {
     const settings = config(env);
-    const auth = (path: string, key: string, bearer: string, init?: RequestInit) =>
+    const auth = (path: string, key: string, bearer: string | undefined, init?: RequestInit) =>
       fetch(settings.origin + "/auth/v1" + path, {
         ...init,
         redirect: "error",
-        headers: { apikey: key, Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
+        headers: {
+          apikey: key,
+          "Content-Type": "application/json",
+          ...(bearer ? { Authorization: "Bearer " + bearer } : {}),
+        },
       });
     const admin = (path: string, method: string, data: object) =>
-      auth(path, settings.serviceKey, settings.serviceKey, { method, body: JSON.stringify(data) });
+      auth(path, settings.secretKey, undefined, { method, body: JSON.stringify(data) });
     const token = tokenFrom(request);
 
     if (action === "sign-in") {
@@ -118,7 +122,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       if (!emailPattern.test(email) || email.length > 254 || !password || password.length > 1024) {
         throw new AccessError(400, "Vérifiez votre adresse e-mail et votre mot de passe.");
       }
-      const result = await auth("/token?grant_type=password", settings.anonKey, settings.anonKey, {
+      const result = await auth("/token?grant_type=password", settings.publishableKey, undefined, {
         method: "POST", body: JSON.stringify({ email, password }),
       });
       if (result.status === 429) throw new AccessError(429, "Trop de tentatives. Réessayez dans quelques minutes.");
@@ -135,12 +139,12 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
 
     if (action === "sign-out") {
       if (token) {
-        await auth("/logout?scope=local", settings.anonKey, token, { method: "POST" }).catch(() => undefined);
+        await auth("/logout?scope=local", settings.publishableKey, token, { method: "POST" }).catch(() => undefined);
       }
       return respond({}, 200, sessionCookie("", 0));
     }
 
-    const userResponse = token ? await auth("/user", settings.anonKey, token) : null;
+    const userResponse = token ? await auth("/user", settings.publishableKey, token) : null;
     if (userResponse && !userResponse.ok && ![401, 403].includes(userResponse.status)) {
       throw new AccessError(503, "La connexion est momentanément indisponible.");
     }

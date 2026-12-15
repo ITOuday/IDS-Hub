@@ -13,8 +13,8 @@ Deploy the TanStack Start app from the `ids-hub` project directory on an HTTPS h
 | Variable | Value |
 | --- | --- |
 | `IDS_SUPABASE_URL` | Supabase project HTTPS URL |
-| `IDS_SUPABASE_ANON_KEY` | Supabase legacy `anon` API key |
-| `IDS_SUPABASE_SERVICE_ROLE_KEY` | Supabase legacy `service_role` API key |
+| `IDS_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable API key (`sb_publishable_…`) |
+| `IDS_SUPABASE_SECRET_KEY` | Supabase server secret API key (`sb_secret_…`) |
 | `IDS_ADMIN_USER_ID` | Exact Supabase UUID of the authorized administrator |
 
 Keep runtime values out of GitHub and client-prefixed environment variables. Use a separate project and administrator for test deployments. The sign-in cookie requires HTTPS and expires within one hour.
