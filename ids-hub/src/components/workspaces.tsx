@@ -1,0 +1,293 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CalendarDays, ChevronRight, FolderKanban, Lightbulb, ListChecks, Plus } from "lucide-react";
+import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
+import {
+  sharedKinds, sharedStates, workspaceCategories,
+  type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
+} from "@/lib/workspaces";
+
+type Region = "personal" | "shared";
+type SharedView = "projects" | "planning" | "ideas" | "review";
+type FormMode = "task" | "activity" | SharedKind;
+
+const sharedViews = [
+  { id: "projects", title: "Projets & campagnes", icon: FolderKanban },
+  { id: "planning", title: "Calendrier éditorial", icon: CalendarDays },
+  { id: "ideas", title: "Boîte à idées", icon: Lightbulb },
+  { id: "review", title: "Validations", icon: ListChecks },
+] as const;
+const fallbackCategories = [["tracking", "Mon travail", "Tâches et activités"]] as const;
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("fr-TN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+}
+
+export function Workspaces({ journey, onExpired, teamTasks }: {
+  journey: string;
+  onExpired: (message?: string) => void;
+  teamTasks: ReactNode;
+}) {
+  const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
+  const [region, setRegion] = useState<Region>("personal");
+  const [view, setView] = useState<SharedView>("projects");
+  const [category, setCategory] = useState("");
+  const [mode, setMode] = useState<FormMode | null>(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const groups = journey === "digital" || journey === "marketing" ? workspaceCategories[journey] : fallbackCategories;
+
+  useEffect(() => {
+    let active = true;
+    accessRequest<WorkspaceData>("workspaces").then((data) => { if (active) setWorkspace(data); })
+      .catch((failure: unknown) => {
+        if (!active) return;
+        if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
+        else setError(accessError(failure));
+      });
+    return () => { active = false; };
+  }, [onExpired, retry]);
+
+  async function run(action: string, data: object): Promise<boolean> {
+    setError("");
+    setBusy(true);
+    try {
+      await accessRequest(action, data);
+      try {
+        setWorkspace(await accessRequest<WorkspaceData>("workspaces"));
+      } catch {
+        setError("Modification enregistrée. Actualisez l’espace pour voir le dernier état.");
+      }
+      return true;
+    } catch (failure) {
+      if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
+      else setError(accessError(failure));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mode) return;
+    const fields = new FormData(event.currentTarget);
+    const base = { title: fields.get("title"), details: fields.get("details"), dueOn: fields.get("dueOn") || null };
+    const personal = mode === "task" || mode === "activity";
+    void run(personal ? "personal-work" : "shared-work", personal
+      ? { ...base, kind: mode, category: fields.get("category") }
+      : { ...base, kind: mode, projectId: fields.get("projectId") || null },
+    ).then((success) => { if (success) setMode(null); });
+  }
+
+  if (!workspace) return <div className="direction-workspace">
+    {error ? <p className="form-notice" role="alert">{error}{" "}
+      <button type="button" className="text-button" onClick={() => { setError(""); setRetry(retry + 1); }}>Réessayer</button>
+    </p> : <p role="status">Chargement de votre espace de travail…</p>}
+    {teamTasks}
+  </div>;
+
+  const visiblePersonal = workspace.personal.filter((entry) => !category || entry.category === category);
+  const sharedProjects = workspace.shared.filter((item) => item.kind === "project" || item.kind === "campaign");
+  const timeline = workspace.shared.filter((item) => item.due_on).sort((a, b) => (a.due_on ?? "").localeCompare(b.due_on ?? ""));
+  const shown = view === "ideas" ? workspace.shared.filter((item) => item.kind === "idea")
+    : view === "review" ? workspace.shared.filter((item) => item.kind === "content") : sharedProjects;
+
+  return (
+    <div className="direction-workspace">
+      <nav className="direction-nav" aria-label="Espaces de travail">
+        <button type="button" aria-pressed={region === "personal"} disabled={busy}
+          onClick={() => { setRegion("personal"); setMode(null); }}>Mon espace</button>
+        {workspace.sharedTeamId && <button type="button" aria-pressed={region === "shared"} disabled={busy}
+          onClick={() => { setRegion("shared"); setMode(null); }}>Marketing & Digitalisation</button>}
+      </nav>
+      {error && <p className="form-notice" role="alert">{error}{" "}
+        <button className="text-button" type="button" disabled={busy}
+          onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
+      </p>}
+      {region === "personal" ? (
+        <>
+          <div className="direction-areas" aria-label="Rubriques de votre espace">
+            {groups.map(([key, title, description]) => (
+              <button type="button" key={key} disabled={busy} aria-pressed={category === key}
+                onClick={() => { setCategory(category === key ? "" : key); setMode(null); }}>
+                <strong>{title}</strong><span>{description}</span><ChevronRight size={15} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <div className="direction-section-header">
+            <h2>{groups.find(([key]) => key === category)?.[1] ?? "Mon travail"}</h2>
+            <div className="direction-actions">
+              {category && <button className="text-button" type="button" onClick={() => { setCategory(""); setMode(null); }}>Toutes les rubriques</button>}
+              <button className="text-button" type="button" disabled={busy} onClick={() => setMode(mode === "activity" ? null : "activity")}>Consigner une activité</button>
+              <button className="sign-in-button" type="button" disabled={busy} onClick={() => setMode(mode === "task" ? null : "task")}><Plus size={16} /> Tâche personnelle</button>
+            </div>
+          </div>
+          {mode && <EntryForm key={mode} mode={mode} busy={busy} onSubmit={create} options={groups}
+            selectedCategory={category || groups[0][0]} onCancel={() => setMode(null)} />}
+          <div className="team-task-columns">
+            <PersonalList title="Tâches personnelles" items={visiblePersonal.filter((entry) => entry.kind === "task")}
+              busy={busy} onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
+            <PersonalList title="Activités" items={visiblePersonal.filter((entry) => entry.kind === "activity")} busy={busy} />
+          </div>
+          {teamTasks}
+        </>
+      ) : (
+        <>
+          <div className="direction-section-header"><div><h2>Espace Marketing & Digitalisation</h2><p>Un espace commun, deux perspectives.</p></div></div>
+          <nav className="direction-nav direction-subnav" aria-label="Rubriques marketing">
+            {sharedViews.map(({ id, title, icon: Icon }) => <button type="button" key={id} aria-pressed={view === id}
+              disabled={busy} onClick={() => { setView(id); setMode(null); }}><Icon size={15} aria-hidden="true" />{title}</button>)}
+          </nav>
+          <div className="direction-section-header">
+            <h3>{sharedViews.find((item) => item.id === view)?.title}</h3>
+            {view !== "planning" && <div className="direction-actions">
+              {view === "projects" && workspace.lead && <button className="text-button" type="button" disabled={busy}
+                onClick={() => setMode(mode === "campaign" ? null : "campaign")}>Créer une campagne</button>}
+              <button className="sign-in-button" type="button" disabled={busy}
+                onClick={() => { const next = view === "ideas" ? "idea" : view === "review" ? "content" : "project"; setMode(mode === next ? null : next); }}>
+                <Plus size={16} />{view === "ideas" ? "Proposer une idée" : view === "review" ? "Préparer un contenu" : "Créer un projet"}
+              </button>
+            </div>}
+          </div>
+          {mode && <EntryForm key={mode} mode={mode} busy={busy} onSubmit={create} projects={sharedProjects} onCancel={() => setMode(null)} />}
+          {view === "planning" ? (
+            <div className="direction-timeline">
+              {timeline.length === 0 && <p>Aucune échéance partagée.</p>}
+              {timeline.map((item) => <article key={item.id} className="team-task">
+                <time dateTime={item.due_on ?? undefined}>{formatDate(item.due_on ?? "")}</time>
+                <div><h4>{item.title}</h4><p>{sharedKinds[item.kind]} · {sharedStates[item.status]}</p></div>
+              </article>)}
+            </div>
+          ) : (
+            <div className="direction-shared-list">
+              {shown.length === 0 && <p>{view === "review" ? "Aucun contenu préparé." : view === "ideas" ? "Aucune idée proposée." : "Aucun projet ni campagne."}</p>}
+              {shown.map((item) => <SharedCard key={item.id} item={item} workspace={workspace} busy={busy} run={run} />)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial }: {
+  mode: FormMode; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onCancel: () => void;
+  options?: readonly (readonly [string, string, string])[]; projects?: SharedEntry[];
+  selectedCategory?: string; initial?: SharedEntry;
+}) {
+  return (
+    <form className="team-task-form direction-entry" onSubmit={onSubmit}>
+      <fieldset disabled={busy}>
+        <legend>{initial ? "Modifier " + sharedKinds[initial.kind].toLowerCase() : mode === "task" ? "Nouvelle tâche personnelle"
+          : mode === "activity" ? "Nouvelle activité" : sharedKinds[mode]}</legend>
+        <label className="team-field">Titre<input name="title" required maxLength={120} defaultValue={initial?.title} /></label>
+        {options && <label className="team-field">Rubrique<select name="category" defaultValue={selectedCategory}>
+          {options.map(([key, title]) => <option value={key} key={key}>{title}</option>)}
+        </select></label>}
+        <label className="team-field">{mode === "content" ? "Brouillon ou lien" : mode === "campaign" ? "Brief, objectifs et produits" : "Description"}
+          <textarea name="details" rows={3} maxLength={3000} defaultValue={initial?.details} />
+        </label>
+        {mode !== "activity" && mode !== "idea" && <label className="team-field">Échéance
+          <input name="dueOn" type="date" defaultValue={initial?.due_on ?? ""} />
+        </label>}
+        {mode === "content" && projects && <label className="team-field">Projet ou campagne
+          <select name="projectId" defaultValue=""><option value="">Aucun</option>
+            {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>}
+        <div className="direction-actions"><button className="sign-in-button" type="submit">{busy ? "Enregistrement…" : "Enregistrer"}</button>
+          <button className="text-button" type="button" onClick={onCancel}>Annuler</button></div>
+      </fieldset>
+    </form>
+  );
+}
+
+function PersonalList({ title, items, busy, onStatus }: {
+  title: string; items: PersonalEntry[]; busy: boolean; onStatus?: (entry: PersonalEntry) => void;
+}) {
+  return <section className="team-task-list">
+    <h3>{title}</h3>
+    {items.length === 0 && <p className="team-empty">Aucun élément dans cette rubrique.</p>}
+    {items.map((entry) => <article key={entry.id} className="team-task">
+      <h4>{entry.title}</h4>
+      {entry.details && <p className="team-task-description">{entry.details}</p>}
+      <div className="team-task-meta">
+        {entry.due_on && <time dateTime={entry.due_on}>Échéance · {formatDate(entry.due_on)}</time>}
+        {entry.kind === "activity" && <time dateTime={entry.created_at}>{formatDate(entry.created_at)}</time>}
+        {onStatus && <button className="text-button" type="button" disabled={busy} onClick={() => onStatus(entry)}>
+          {entry.status === "open" ? "Marquer comme terminée" : "Rouvrir la tâche"}
+        </button>}
+      </div>
+    </article>)}
+  </section>;
+}
+
+function SharedCard({ item, workspace, busy, run }: {
+  item: SharedEntry; workspace: WorkspaceData; busy: boolean; run: (action: string, data: object) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const creator = item.creator_id === workspace.userId;
+  const draft = item.status === "draft" || item.status === "changes_requested";
+  const content = item.kind === "content";
+  const editable = content ? creator && draft : creator || workspace.lead;
+  const reviewing = content && workspace.lead && !creator && item.status === "submitted";
+  const project = workspace.shared.find((candidate) => candidate.id === item.project_id);
+  const history = workspace.events.filter((event) => event.item_id === item.id);
+  const linkedContent = content ? [] : workspace.shared.filter((candidate) => candidate.project_id === item.id);
+  const link = content && /^https?:\/\/[^\s]+$/i.test(item.details) ? item.details : null;
+
+  function change(operation: string, note = "") {
+    void run("shared-state", { id: item.id, operation, note }).then((success) => { if (success) setFeedback(""); });
+  }
+
+  return (
+    <article className="team-task direction-shared-card">
+      <div className="direction-section-header"><h4>{item.title}</h4><span className="team-status">{sharedStates[item.status]}</span></div>
+      <div className="team-task-meta">
+        <span>{sharedKinds[item.kind]}</span>
+        {item.due_on && <time dateTime={item.due_on}>Échéance · {formatDate(item.due_on)}</time>}
+        {project && <span>{project.title}</span>}
+      </div>
+      {link ? <p><a className="text-button" href={link} target="_blank" rel="noreferrer">Ouvrir le brouillon</a></p>
+        : item.details && <p className="team-task-description">{item.details}</p>}
+      {linkedContent.length > 0 && <ul className="direction-history" aria-label="Contenus liés">
+        {linkedContent.map((entry) => <li key={entry.id}>{entry.title} · {sharedStates[entry.status]}</li>)}
+      </ul>}
+      {history.length > 0 && <details className="direction-history"><summary>Historique de validation</summary>
+        <ul>{history.map((event) => <li key={event.id}>
+          <time dateTime={event.created_at}>{formatDate(event.created_at)}</time>{" · "}{sharedStates[event.status]}{event.note && " — " + event.note}
+        </li>)}</ul>
+      </details>}
+      {editable && <button className="text-button" type="button" disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Fermer" : "Modifier"}</button>}
+      {editing && editable && <EntryForm mode={item.kind} initial={item} busy={busy} onCancel={() => setEditing(false)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          void run("shared-edit", { id: item.id, title: fields.get("title"), details: fields.get("details"),
+            dueOn: fields.get("dueOn") || null }).then((success) => { if (success) setEditing(false); });
+        }} />}
+      {!content && editable && <button type="button" className="text-button direction-inline-action" disabled={busy}
+        onClick={() => change(item.status === "open" ? "complete" : "reopen")}>
+        {item.status === "open" ? "Marquer comme terminé" : "Rouvrir"}
+      </button>}
+      {content && !workspace.lead && creator && draft && <div className="direction-actions">
+        <button type="button" className="sign-in-button" disabled={busy || !item.details.trim()} onClick={() => change("submit")}>
+          Soumettre pour validation
+        </button>
+        {!item.details.trim() && <span className="text-muted-foreground">Ajoutez un brouillon ou un lien.</span>}
+      </div>}
+      {reviewing && <div className="direction-review">
+        <label className="team-field">Retour sur le contenu<textarea rows={2} maxLength={1500} value={feedback}
+          onChange={(event) => setFeedback(event.target.value)} /></label>
+        <div className="direction-actions">
+          <button type="button" className="text-button" disabled={busy || !feedback.trim()} onClick={() => change("request_changes", feedback)}>Demander des modifications</button>
+          <button type="button" className="sign-in-button" disabled={busy} onClick={() => change("approve", feedback)}>Valider le contenu</button>
+        </div>
+      </div>}
+      {content && !workspace.lead && creator && item.status === "approved" && <button type="button" className="text-button direction-inline-action"
+        disabled={busy} onClick={() => change("publish")}>Marquer comme publié</button>}
+    </article>
+  );
+}

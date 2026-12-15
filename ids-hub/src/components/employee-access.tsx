@@ -5,14 +5,11 @@ import { journeys, type EmployeeSession } from "@/lib/journeys";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
 import type { TeamWorkspaceData } from "@/lib/team-work";
 import { TeamWorkspace } from "./team-workspace";
+import { Workspaces } from "./workspaces";
 import { EmployeeDirectory } from "./employee-directory";
 
 export { accessError, accessRequest } from "@/lib/access-client";
 
-const teamFocus = {
-  digital: ["Applications internes et sites web", "Automatisation et support IT / commercial", "Coordination digitale et communication"],
-  marketing: ["Contenus et campagnes", "Événements et supports de communication", "Diffusion LinkedIn, YouTube et emailing"],
-};
 
 type Props = {
   account: EmployeeSession;
@@ -38,7 +35,7 @@ export function EmployeeAccess({ account, onUpdate, onLeave }: Props) {
     },
     {
       title: "Votre travail au quotidien",
-      description: "Une fois rattaché à une équipe, retrouvez les tâches qui vous sont confiées et leurs échéances. Mettez le statut à jour au fur et à mesure. Les tâches qui vous sont partagées restent consultables en lecture.",
+      description: "Retrouvez vos tâches et activités dans Mon espace. Si vous faites partie de l’équipe Marketing & Digitalisation, l’espace partagé rassemble vos projets, le calendrier, les idées et les contenus à valider.",
     },
   ];
 
@@ -129,14 +126,10 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
     data?.memberships.some((member) => member.team_id === team.id
       && member.user_id === data.userId && member.membership_role === "lead" && member.is_active));
   const displayName = data?.memberships.find((member) => member.user_id === data.userId)?.display_name ?? account.name;
-  const focus = account.journey === "digital" || account.journey === "marketing" ? teamFocus[account.journey] : [];
   return (
     <section className="access-card team-home" aria-labelledby="space-title">
       <span className="eyebrow"><span /> {journeys[account.journey].label}</span>
       <h1 id="space-title">Bonjour, {displayName}</h1>
-      {focus.length > 0 && <ul className="team-focus" aria-label="Vos responsabilités">
-        {focus.map((item) => <li key={item}>{item}</li>)}
-      </ul>}
       <div className="access-actions">
         <button className="text-button" type="button" onClick={onReplay}>Revoir le guide</button>
         {account.isAdmin && <div className="team-toolbar">
@@ -158,9 +151,10 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
         onUpdate={() => { setTeamError(""); setReload((value) => value + 1); }} />}
       {account.isAdmin && adminPanel === "create" && <EmployeeForm onExpired={onExpired} teams={managedTeams}
         onCreated={() => { setTeamError(""); setReload((value) => value + 1); }} />}
-      {data ? <TeamWorkspace data={data} onChange={setData} onExpired={onExpired}
-        onRefresh={() => { setTeamError(""); setReload((value) => value + 1); }} />
-        : !teamError && <p role="status">Chargement de votre espace…</p>}
+      <Workspaces journey={account.journey} onExpired={onExpired} teamTasks={
+        data ? <TeamWorkspace data={data} onChange={setData} onExpired={onExpired}
+          onRefresh={() => { setTeamError(""); setReload((value) => value + 1); }} /> : null
+      } />
     </section>
   );
 }

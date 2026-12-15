@@ -37,3 +37,9 @@ Apply the team migration from `supabase/migrations` to the environment's Supabas
 A lead creates and follows team tasks. The assignee updates their own status. A lead can explicitly share a task with one other member when creating it. Sharing grants read-only access. Postgres policies enforce team membership and per-task visibility, and authenticated clients can update only the status column.
 
 The designated app administrator can open **Gérer les salariés** to edit a managed employee’s display name, onboarding guide, welcome note, and team memberships. A removed membership is kept inactive so historical task assignments remain intact, while database policies revoke access to that team's tasks and exclude inactive members from new assignments.
+
+## Marketing & Digitalisation workspace
+
+Apply the Marketing & Digitalisation migration in `supabase/migrations` after the team and employee-admin migrations. The shared workspace uses the active memberships of the team with slug `digital-communication`. Personal tasks and activity records are visible only to their owner. Group deadlines drive the editorial calendar from the same shared project, campaign and content records.
+
+Active members can propose ideas and create projects. Leads can create campaigns and review submitted content. A member can submit their draft copy or a link, revise it after feedback, and mark approved content as published once published externally. Review transitions and feedback are recorded together. File uploads, media libraries, publishing integrations, and IT request intake are outside this release.

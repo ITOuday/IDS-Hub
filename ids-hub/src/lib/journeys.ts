@@ -45,14 +45,14 @@ export const journeys = {
     description: "Suivez vos visites, les préparations et chiffrages, puis les étapes de fabrication, de montage et de livraison.",
   },
   digital: {
-    label: "IT, digitalisation et communication",
-    title: "Prioriser les projets numériques",
-    description: "Retrouvez vos priorités de développement, d’automatisation et de support. Dans l’espace équipe, attribuez les actions de communication et suivez leur avancement.",
+    label: "IT, Digitalisation & Communication",
+    title: "Connectez les idées aux solutions.",
+    description: "Centralisez vos projets digitaux, vos interventions informatiques et vos initiatives marketing. Dans l’espace partagé, préparez les campagnes, suivez les projets communs et validez les contenus proposés par votre équipe.",
   },
   marketing: {
-    label: "Marketing et communication",
-    title: "Organiser les actions de communication",
-    description: "Retrouvez les contenus, campagnes, supports et préparatifs d’événements qui vous sont confiés. Vous pouvez faire avancer vos tâches et consulter les informations partagées avec vous.",
+    label: "Marketing & Communication",
+    title: "Donnez vie aux idées.",
+    description: "Organisez vos créations, vos campagnes et vos activités de communication. Dans l’espace partagé, consultez les briefs, proposez vos idées, soumettez vos contenus et retrouvez les retours de votre équipe.",
   },
 } as const;
 

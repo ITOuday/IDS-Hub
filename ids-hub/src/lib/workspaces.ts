@@ -1,0 +1,69 @@
+export const workspaceCategories = {
+  digital: [
+    ["digital", "Projets digitaux", "Sites web, applications et automatisations"],
+    ["it", "Support informatique", "Interventions et suivi du support"],
+    ["marketing", "Marketing & Communication", "Campagnes, contenus et stratégie"],
+    ["tracking", "Suivi des projets", "Avancement, échéances et priorités"],
+  ],
+  marketing: [
+    ["content", "Création de contenu", "Visuels, vidéos et publications"],
+    ["social", "Réseaux sociaux", "LinkedIn, YouTube et publications"],
+    ["events", "Événements", "Préparation et communication"],
+    ["campaign", "Campagnes marketing", "Emailing, affichage et packaging"],
+  ],
+} as const;
+
+export const sharedKinds = {
+  project: "Projet",
+  campaign: "Campagne",
+  idea: "Idée",
+  content: "Contenu",
+} as const;
+
+export const sharedStates = {
+  open: "En cours",
+  done: "Terminé",
+  draft: "Brouillon",
+  submitted: "À valider",
+  changes_requested: "À retravailler",
+  approved: "Validé",
+  published: "Publié",
+} as const;
+
+export type SharedKind = keyof typeof sharedKinds;
+export type SharedState = keyof typeof sharedStates;
+export type PersonalEntry = {
+  id: string;
+  kind: "task" | "activity";
+  title: string;
+  details: string;
+  category: string;
+  due_on: string | null;
+  status: "open" | "done";
+  created_at: string;
+};
+export type SharedEntry = {
+  id: string;
+  creator_id: string;
+  kind: SharedKind;
+  status: SharedState;
+  title: string;
+  details: string;
+  due_on: string | null;
+  project_id: string | null;
+};
+export type SharedEvent = {
+  id: string;
+  item_id: string;
+  status: SharedState;
+  note: string;
+  created_at: string;
+};
+export type WorkspaceData = {
+  userId: string;
+  sharedTeamId: string | null;
+  lead: boolean;
+  personal: PersonalEntry[];
+  shared: SharedEntry[];
+  events: SharedEvent[];
+};

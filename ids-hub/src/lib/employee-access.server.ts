@@ -1,3 +1,4 @@
+import { runWorkspace, WorkspaceError } from "./workspaces.server";
 import { isJourney, type EmployeeSession } from "./journeys";
 import { isTaskStatus, type TeamMembership, type TeamTask } from "./team-work";
 
@@ -95,8 +96,10 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const readSession = action === "session" && request.method === "GET";
   const readTeam = action === "team-work" && request.method === "GET";
   const readEmployees = action === "employee-directory" && request.method === "GET";
-  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action);
-  if (!readSession && !readTeam && !readEmployees && !write) return respond({ message: "Page introuvable." }, 404);
+  const readWorkspace = action === "workspaces" && request.method === "GET";
+  const writeWorkspace = ["personal-work", "personal-status", "shared-work", "shared-edit", "shared-state"].includes(action);
+  const write = request.method === "POST" && (writeWorkspace || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
+  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -166,6 +169,14 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
         Prefer: "return=representation",
       },
     });
+    if (readWorkspace || writeWorkspace) {
+      const privilegedRest = (path: string, init?: RequestInit) => fetch(settings.origin + "/rest/v1/" + path, {
+        ...init,
+        redirect: "error",
+        headers: { apikey: settings.secretKey, "Content-Type": "application/json" },
+      });
+      return respond(await runWorkspace(action, readWorkspace ? {} : await readBody(request), { userId: user.id, rest, privilegedRest }));
+    }
     if (readTeam) {
       const [teams, memberships, tasks] = await Promise.all([
         rest("ids_teams?select=id,name&order=name"),
@@ -336,7 +347,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     }
     return respond({ email }, 201);
   } catch (error) {
-    if (error instanceof AccessError) return respond({ message: error.message }, error.status);
+    if (error instanceof AccessError || error instanceof WorkspaceError) return respond({ message: error.message }, error.status);
     return respond({ message: "Le service de connexion est momentanément indisponible." }, 503);
   }
 }
