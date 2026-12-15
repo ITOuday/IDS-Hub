@@ -1,0 +1,191 @@
+import { isJourney, type EmployeeSession } from "./journeys";
+
+const cookieName = "__Host-ids_session";
+const basePath = "/api/ids-access";
+const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const tokenPattern = /^[\w.-]{1,3500}$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type SupabaseUser = {
+  id: string;
+  email?: string;
+  app_metadata?: Record<string, unknown>;
+  user_metadata?: Record<string, unknown>;
+};
+
+class AccessError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function respond(data: unknown, status = 200, cookie?: string) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (cookie) headers.set("Set-Cookie", cookie);
+  return Response.json(data, { status, headers });
+}
+
+function sessionCookie(token: string, age: number) {
+  return cookieName + "=" + token + "; Path=/; Max-Age=" + age + "; Secure; HttpOnly; SameSite=Strict";
+}
+
+function setting(env: unknown, key: string) {
+  const bindings = env as Record<string, unknown> | null | undefined;
+  const binding = bindings?.[key];
+  return typeof binding === "string" ? binding : typeof process !== "undefined" ? process.env[key] : undefined;
+}
+
+function config(env: unknown) {
+  const url = setting(env, "IDS_SUPABASE_URL");
+  const anonKey = setting(env, "IDS_SUPABASE_ANON_KEY");
+  const serviceKey = setting(env, "IDS_SUPABASE_SERVICE_ROLE_KEY");
+  const adminId = setting(env, "IDS_ADMIN_USER_ID");
+  if (!url || !anonKey || !serviceKey || !adminId || !uuidPattern.test(adminId)) {
+    throw new AccessError(503, "L’accès à IDS Hub est en cours de configuration.");
+  }
+  const endpoint = new URL(url);
+  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) {
+    throw new AccessError(503, "La configuration d’IDS Hub est indisponible.");
+  }
+  return { origin: endpoint.origin, anonKey, serviceKey, adminId };
+}
+
+function tokenFrom(request: Request) {
+  const pair = request.headers.get("cookie")?.split(";").map((part) => part.trim())
+    .find((part) => part.startsWith(cookieName + "="));
+  const token = pair?.slice(cookieName.length + 1);
+  return token && tokenPattern.test(token) ? token : "";
+}
+
+function snapshot(user: SupabaseUser, adminId: string): EmployeeSession | null {
+  const data = user.app_metadata;
+  const isAdmin = user.id === adminId;
+  const journey = data?.ids_journey;
+  if (!user.email || (!isAdmin && !isJourney(journey))) return null;
+  const fallbackName = isAdmin ? user.user_metadata?.full_name : undefined;
+  return {
+    name: typeof data?.ids_name === "string" ? data.ids_name
+      : typeof fallbackName === "string" ? fallbackName : user.email.split("@")[0],
+    email: user.email,
+    journey: isJourney(journey) ? journey : "digital",
+    welcomeNote: typeof data?.ids_welcome_note === "string" ? data.ids_welcome_note : "",
+    onboardingComplete: data?.ids_onboarding_complete === true,
+    isAdmin,
+  };
+}
+
+async function readBody(request: Request) {
+  const raw = await request.text();
+  if (raw.length > 4096) throw new AccessError(413, "Le formulaire est trop long.");
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+  } catch { /* malformed JSON */ }
+  throw new AccessError(400, "Vérifiez les informations saisies.");
+}
+
+export async function handleEmployeeAccess(request: Request, env: unknown): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(basePath + "/")) return null;
+  const action = url.pathname.slice(basePath.length + 1);
+  const readSession = action === "session" && request.method === "GET";
+  const write = request.method === "POST" && ["sign-in", "sign-out", "complete", "employees"].includes(action);
+  if (!readSession && !write) return respond({ message: "Page introuvable." }, 404);
+  if (write && (
+    request.headers.get("origin") !== url.origin ||
+    request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
+  )) return respond({ message: "Requête refusée." }, 403);
+
+  try {
+    const settings = config(env);
+    const auth = (path: string, key: string, bearer: string, init?: RequestInit) =>
+      fetch(settings.origin + "/auth/v1" + path, {
+        ...init,
+        redirect: "error",
+        headers: { apikey: key, Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
+      });
+    const admin = (path: string, method: string, data: object) =>
+      auth(path, settings.serviceKey, settings.serviceKey, { method, body: JSON.stringify(data) });
+    const token = tokenFrom(request);
+
+    if (action === "sign-in") {
+      const input = await readBody(request);
+      const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+      const password = typeof input.password === "string" ? input.password : "";
+      if (!emailPattern.test(email) || email.length > 254 || !password || password.length > 1024) {
+        throw new AccessError(400, "Vérifiez votre adresse e-mail et votre mot de passe.");
+      }
+      const result = await auth("/token?grant_type=password", settings.anonKey, settings.anonKey, {
+        method: "POST", body: JSON.stringify({ email, password }),
+      });
+      if (result.status === 429) throw new AccessError(429, "Trop de tentatives. Réessayez dans quelques minutes.");
+      if (result.status >= 500) throw new AccessError(503, "La connexion est momentanément indisponible.");
+      if (!result.ok) throw new AccessError(401, "Adresse e-mail ou mot de passe incorrect.");
+      const data = await result.json() as { access_token: string; expires_in: number; user: SupabaseUser };
+      const account = snapshot(data.user, settings.adminId);
+      if (!account) throw new AccessError(403, "Ce compte n’a pas accès à IDS Hub.");
+      if (typeof data.access_token !== "string" || !tokenPattern.test(data.access_token) || !Number.isInteger(data.expires_in) || data.expires_in < 1) {
+        throw new AccessError(503, "La connexion est momentanément indisponible.");
+      }
+      return respond({ account }, 200, sessionCookie(data.access_token, Math.min(data.expires_in, 3600)));
+    }
+
+    if (action === "sign-out") {
+      if (token) {
+        await auth("/logout?scope=local", settings.anonKey, token, { method: "POST" }).catch(() => undefined);
+      }
+      return respond({}, 200, sessionCookie("", 0));
+    }
+
+    const userResponse = token ? await auth("/user", settings.anonKey, token) : null;
+    if (userResponse && !userResponse.ok && ![401, 403].includes(userResponse.status)) {
+      throw new AccessError(503, "La connexion est momentanément indisponible.");
+    }
+    const user = userResponse?.ok ? await userResponse.json() as SupabaseUser : null;
+    const account = user && uuidPattern.test(user.id) ? snapshot(user, settings.adminId) : null;
+    if (readSession) return respond({ account }, 200, token && !account ? sessionCookie("", 0) : undefined);
+    if (!user || !account) throw new AccessError(401, "Votre session a expiré. Reconnectez-vous.");
+
+    if (action === "complete") {
+      if (!account.onboardingComplete) {
+        const result = await admin("/admin/users/" + user.id, "PUT", {
+          app_metadata: { ids_onboarding_complete: true },
+        });
+        if (!result.ok) throw new AccessError(503, "Votre progression n’a pas pu être enregistrée. Réessayez.");
+      }
+      return respond({ account: { ...account, onboardingComplete: true } });
+    }
+
+    if (!account.isAdmin) throw new AccessError(403, "Seul l’administrateur peut créer des comptes.");
+    const input = await readBody(request);
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const password = typeof input.password === "string" ? input.password : "";
+    const welcomeNote = typeof input.welcomeNote === "string" ? input.welcomeNote.trim() : "";
+    const passwordBytes = new TextEncoder().encode(password).length;
+    if (!name || name.length > 100 || !emailPattern.test(email) || email.length > 254
+      || password.length < 12 || passwordBytes > 72 || !isJourney(input.journey) || welcomeNote.length > 350) {
+      throw new AccessError(400, "Vérifiez le nom, l’e-mail, le rôle et le mot de passe (12 caractères minimum, 72 octets maximum).");
+    }
+    const result = await admin("/admin/users", "POST", {
+      email, password, email_confirm: true,
+      app_metadata: { ids_name: name, ids_journey: input.journey, ids_welcome_note: welcomeNote },
+    });
+    if (!result.ok) {
+      const error = await result.json().catch(() => ({})) as { code?: string; error_code?: string };
+      const code = error.code ?? error.error_code;
+      if (code === "email_exists" || code === "user_already_exists") {
+        throw new AccessError(409, "Un compte existe déjà pour cette adresse e-mail.");
+      }
+      if (code === "weak_password") throw new AccessError(400, "Choisissez un mot de passe plus robuste.");
+      throw new AccessError(503, "Le compte n’a pas pu être créé. Réessayez.");
+    }
+    return respond({ email }, 201);
+  } catch (error) {
+    if (error instanceof AccessError) return respond({ message: error.message }, error.status);
+    return respond({ message: "Le service de connexion est momentanément indisponible." }, 503);
+  }
+}

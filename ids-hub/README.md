@@ -1,29 +1,31 @@
-# Welcome to your Lovable project
+# IDS Hub
 
-This project was built with [Lovable](https://lovable.dev).
+IDS Hub is the internal workspace for Industrial Development Solutions. The current scope is employee sign-in, admin-managed account creation, and a first-use guide in French.
 
-## Build with Lovable
+## Hosted setup
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Deploy the TanStack Start app from the `ids-hub` project directory on an HTTPS host that runs its server entry, with private runtime environment variables. A static hosting target cannot run the sign-in endpoint.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+1. Use a dedicated Supabase project for IDS Hub. In Authentication, enable email and password, disable public and anonymous sign-up, and set the minimum password length to at least 12 characters.
+2. In Supabase Authentication → Users, create and confirm the first administrator account with the administrator’s work email and a strong password. Copy that user’s UUID.
+3. Configure these variables in the app host’s runtime environment and deploy the latest app.
 
-## Development
+| Variable | Value |
+| --- | --- |
+| `IDS_SUPABASE_URL` | Supabase project HTTPS URL |
+| `IDS_SUPABASE_ANON_KEY` | Supabase legacy `anon` API key |
+| `IDS_SUPABASE_SERVICE_ROLE_KEY` | Supabase legacy `service_role` API key |
+| `IDS_ADMIN_USER_ID` | Exact Supabase UUID of the authorized administrator |
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Keep runtime values out of GitHub and client-prefixed environment variables. Use a separate project and administrator for test deployments. The sign-in cookie requires HTTPS and expires within one hour.
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+## First access
 
-## Built with
+1. Sign in as the administrator and finish the welcome guide.
+2. Select **Créer un compte salarié** and enter the employee's name, work email, initial password, and guide. Add a personal welcome message if needed.
+3. Share the credentials privately. The employee signs in on the same site and sees their personalized guide. After the last step, completion is saved to their account so it persists across devices. They can reopen the guide from their signed-in home.
+4. The administrator can disable accounts or reset passwords from Supabase Authentication → Users when needed.
 
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+## Checks
+
+Run `npm test` and `npm run build` from `ids-hub`. In a connected test deployment, verify first-time sign-in, onboarding completion across browser sessions, private employee creation, rejected public and employee provisioning attempts, and sign-out.

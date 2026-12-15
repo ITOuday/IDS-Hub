@@ -261,3 +261,26 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 @media(max-width:900px) { .brand-content { padding: 65px 30px; } .brand-content h1 { font-size: 40px; letter-spacing: -1.8px; } .brand-signature { font-size: 6px; letter-spacing: 1px; } .login-panel { padding: 55px 30px; } .login-layout { margin: 20px 20px 0; } .panel-caption { left: 30px; } }
 @media(max-width:650px) { .site-header { height: 85px; padding: 0 24px; } .header-brand { gap: 13px; } .header-brand .ids-logo { width: 85px; } .brand-name { font-size: 9px; } .workspace-label { display: none; } .login-layout { grid-template-columns: 1fr; margin: 15px 15px 0; min-height: auto; } .brand-panel { min-height: 235px; } .brand-content { padding: 30px; } .brand-content h1 { font-size: 31px; margin: 20px 0 13px; letter-spacing: -1px; } .desktop-break { display: none; } .brand-content p, .brand-signature, .panel-caption { display: none; } .eyebrow { font-size: 7px; } .ribbon-art { width: 75%; left: 40%; bottom: -245px; opacity: 0.22; } .login-panel { padding: 40px 20px 35px; } .login-emblem { margin-bottom: 23px; } .login-content h2 { font-size: 31px; } .site-footer { padding: 25px 30px; gap: 20px; align-items: flex-start; line-height: 1.7; } .site-footer > span { max-width: 160px; } .site-footer > div { flex-direction: column; align-items: flex-end; gap: 9px; } .footer-security { display: none; } .intro-topline { top: 32px; font-size: 6px; } .intro-topline span:last-child { display: none; } .intro-bottom { font-size: 6px; } .intro-company { font-size: 10px; letter-spacing: 2.5px; } }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; } }
+
+
+.login-submit { margin-top: 26px; }
+.sign-in-button:disabled, .text-button:disabled { opacity: .55; cursor: default; }
+.access-signout { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+.access-card { width: min(100% - 32px, 640px); margin: clamp(28px,7vh,80px) auto; padding: clamp(24px,5vw,52px); background: var(--paper); border: 1px solid var(--border); border-radius: 5px; }
+.access-card h1 { font-size: clamp(28px,4vw,43px); letter-spacing: -1px; font-weight: 500; line-height: 1.14; margin: 20px 0 12px; }
+.access-card p { color: var(--muted-foreground); font-size: 15px; line-height: 1.65; }
+.access-card .access-progress { font-size: 12px; margin-top: 20px; }
+.access-guide-step { animation: form-enter 350ms both; }
+.access-welcome-note { border-left: 2px solid var(--primary); padding-left: 14px; overflow-wrap: anywhere; }
+.access-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 26px; }
+.access-actions .sign-in-button { width: auto; gap: 14px; }
+.access-actions .text-button { font-size: 12px; }
+.access-admin-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.access-admin-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.access-admin-form legend { font-size: 18px; font-weight: 600; margin-bottom: 17px; }
+.access-admin-form label { display: grid; gap: 6px; margin-bottom: 14px; font-size: 13px; }
+.access-admin-form select, .access-admin-form textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--input); border-radius: 5px; background: var(--background); color: var(--foreground); }
+.access-admin-form select:focus-visible, .access-admin-form textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.access-card .form-notice { color: var(--primary); background: var(--background); }
+.access-card .access-success { background: var(--background); padding: 12px; overflow-wrap: anywhere; }
+@media (max-width: 400px) { .access-actions { flex-wrap: wrap; } }
