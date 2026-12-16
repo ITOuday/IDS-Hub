@@ -1,5 +1,13 @@
 import type { Planning } from "./planning";
 export const workspaceCategories = {
+  sales_coordination: [
+    ["coordination", "Coordination commerciale", "Priorités et suivi opérationnel"],
+    ["clients", "Suivi clients", "Relances, engagements et dossiers"],
+    ["documents", "Documents commerciaux", "Bons de livraison et factures"],
+    ["deliveries", "Livraisons", "Organisation des expéditions et livraisons"],
+    ["prospecting", "Prospection", "Opportunités et prochaines actions"],
+    ["import_export", "Import / Export", "Coordination des dossiers et expéditions"],
+  ],
   digital: [
     ["digital", "Projets digitaux", "Sites web, applications et automatisations"],
     ["it", "Support informatique", "Interventions et suivi du support"],
@@ -35,7 +43,7 @@ export type SharedKind = keyof typeof sharedKinds;
 export type SharedState = keyof typeof sharedStates;
 export type PersonalEntry = Planning & {
   id: string;
-  kind: "task" | "activity";
+  kind: "task" | "activity" | "project";
   title: string;
   details: string;
   category: string;

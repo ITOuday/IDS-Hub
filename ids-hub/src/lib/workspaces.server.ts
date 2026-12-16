@@ -70,22 +70,29 @@ export async function runWorkspace(action: string, input: Record<string, unknown
     return { userId, sharedTeamId: team.teamId, lead: team.lead, personal, shared, events };
   }
 
-  if (action === "personal-work") {
+  if (action === "personal-work" || action === "personal-edit") {
     const { kind, category } = input;
-    if ((kind !== "task" && kind !== "activity") || typeof category !== "string" || !categories.has(category)) {
+    if ((kind !== "task" && kind !== "activity" && kind !== "project") || typeof category !== "string" || !categories.has(category)) {
       throw new WorkspaceError(400, "Choisissez une rubrique et un type valides.");
     }
     const entry = fields(input);
-    return result(await rest("ids_personal_work", {
-      method: "POST", body: JSON.stringify({ ...entry, due_on: kind === "task" ? entry.due_on : null, ...(kind === "task" ? parsePlanning(input) : {}), kind, category }),
-    }));
+    const values = { ...entry, due_on: kind === "activity" ? null : entry.due_on, ...(kind === "activity" ? {} : parsePlanning(input)), category };
+    if (action === "personal-edit") {
+      if (!validId(input.id)) throw new WorkspaceError(400, "Cet élément est indisponible.");
+      const updated = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id + "&kind=eq." + kind, {
+        method: "PATCH", body: JSON.stringify(values),
+      }));
+      if (!updated.length) throw new WorkspaceError(404, "Cet élément est indisponible.");
+      return updated;
+    }
+    return result(await rest("ids_personal_work", { method: "POST", body: JSON.stringify({ ...values, kind }) }));
   }
 
   if (action === "personal-status") {
     if (!validId(input.id) || (input.status !== "open" && input.status !== "done")) {
       throw new WorkspaceError(400, "Ce statut n’est pas valide.");
     }
-    const changed = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id, {
+    const changed = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id + "&kind=in.(task,project)", {
       method: "PATCH", body: JSON.stringify({ status: input.status }),
     }));
     if (!changed.length) throw new WorkspaceError(404, "Cette tâche n’est pas disponible.");

@@ -1,3 +1,6 @@
+import { CommercialDesk } from "./commercial-desk";
+import { PersonalPlanning } from "./personal-planning";
+import type { CommercialDeskData } from "@/lib/commercial";
 import { planningInput } from "@/lib/planning";
 import { PlanDetails, PlanFields } from "./planning-fields";
 import { TeamCalendar } from "./team-calendar";
@@ -14,9 +17,9 @@ import {
   type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
 } from "@/lib/workspaces";
 
-type Region = "overview" | "personal" | "shared" | "support" | "calendar";
+type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report";
 type SharedView = "projects" | "planning" | "ideas" | "review";
-type FormMode = "task" | "activity" | SharedKind;
+type FormMode = "task" | "activity" | "personal-project" | SharedKind;
 
 const sharedViews = [
   { id: "projects", title: "Projets & campagnes", icon: FolderKanban },
@@ -40,6 +43,10 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
   const [region, setRegion] = useState<Region>("overview");
+  const [commercial, setCommercial] = useState<CommercialDeskData | null>(null);
+  const [commercialError, setCommercialError] = useState("");
+  const [editing, setEditing] = useState<PersonalEntry | null>(null);
+  const commercialRole = journey === "sales_coordination";
   const [extras, setExtras] = useState<WorkspaceExtras | null>(null);
   const [extrasError, setExtrasError] = useState("");
   const [view, setView] = useState<SharedView>("projects");
@@ -48,7 +55,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const groups = journey === "digital" || journey === "marketing" ? workspaceCategories[journey] : fallbackCategories;
+  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" ? workspaceCategories[journey] : fallbackCategories;
 
   useEffect(() => {
     let active = true;
@@ -63,8 +70,15 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     }).catch((failure: unknown) => {
       if (active) setExtrasError(accessError(failure));
     });
+    accessRequest<CommercialDeskData>("commercial-desk").then((data) => {
+      if (active) { setCommercial(data); setCommercialError(""); }
+    }).catch((failure: unknown) => { if (active) setCommercialError(accessError(failure)); });
     return () => { active = false; };
   }, [onExpired, retry]);
+
+  async function reloadCommercial() {
+    setCommercial(await accessRequest<CommercialDeskData>("commercial-desk"));
+  }
 
   async function reloadExtras() {
     setExtras(await accessRequest<WorkspaceExtras>("workspace-extras"));
@@ -75,6 +89,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     setRegion(destination);
     if (section && destination === "shared") setView(section);
     setMode(null);
+    setEditing(null);
     setError("");
   }
 
@@ -103,11 +118,11 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     if (!mode) return;
     const fields = new FormData(event.currentTarget);
     const base = { title: fields.get("title"), details: fields.get("details"), dueOn: fields.get("dueOn") || null, ...planningInput(fields) };
-    const personal = mode === "task" || mode === "activity";
-    void run(personal ? "personal-work" : "shared-work", personal
-      ? { ...base, kind: mode, category: fields.get("category") }
+    const personal = mode === "task" || mode === "activity" || mode === "personal-project";
+    void run(personal ? (editing ? "personal-edit" : "personal-work") : "shared-work", personal
+      ? { ...base, id: editing?.id, kind: mode === "personal-project" ? "project" : mode, category: fields.get("category") }
       : { ...base, kind: mode, projectId: fields.get("projectId") || null },
-    ).then((success) => { if (success) setMode(null); });
+    ).then((success) => { if (success) { setMode(null); setEditing(null); } });
   }
 
   if (!workspace) return <div className="direction-workspace">
@@ -135,6 +150,9 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         {workspace.sharedTeamId && <button type="button" aria-pressed={region === "shared"} disabled={busy} onClick={() => navigate("shared")}>
           <FolderKanban size={16} aria-hidden="true" /> Marketing & Digitalisation
         </button>}
+        {commercialRole && <button type="button" aria-pressed={region === "team"} disabled={busy} onClick={() => navigate("team")}>Équipe commerciale</button>}
+        {(commercial?.teamId || commercialRole) && <button type="button" aria-pressed={region === "commercial"} disabled={busy}
+          onClick={() => navigate("commercial")}>Demandes commerciales</button>}
         <button type="button" aria-pressed={region === "calendar"} disabled={busy} onClick={() => navigate("calendar")}>
           <CalendarDays size={16} aria-hidden="true" /> Calendrier
         </button>
@@ -146,8 +164,18 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         <button className="text-button" type="button" disabled={busy}
           onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
       </p>}
-      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} navigate={navigate} />
-        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} onExpired={onExpired} />
+      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
+        : region === "team" ? <>{teamTasks ?? <p>Aucune équipe ne vous est attribuée.</p>}</>
+        : region === "commercial" ? (commercial?.teamId
+          ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired} />
+          : commercialError ? <p className="form-notice" role="alert">{commercialError}{" "}
+            <button className="text-button" type="button" onClick={() => setRetry((value) => value + 1)}>Réessayer</button></p>
+          : <p>{commercial ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des demandes…"}</p>)
+        : region === "personal-calendar" || region === "report" ? <>
+          <div className="direction-actions ids-calendar-agenda"><button className="text-button" type="button" onClick={() => navigate("personal")}>Retour à Mon espace</button></div>
+          <PersonalPlanning key={region} entries={workspace.personal} report={region === "report"} />
+        </>
+        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} commercial={commercial} onExpired={onExpired} />
         : region === "support" ? (
           extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
             : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}
@@ -157,11 +185,15 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             </p>
         ) : region === "personal" ? (
         <>
+          {commercialRole && <div className="direction-actions ids-calendar-agenda">
+            <button type="button" className="text-button" onClick={() => navigate("personal-calendar")}>Calendrier personnel</button>
+            <button type="button" className="text-button" onClick={() => navigate("report")}>Rapports personnels</button>
+          </div>}
           <div className="direction-areas" aria-label="Rubriques de votre espace">
             {groups.map(([key, title, description]) => {
               const Icon = categoryIcons[key];
               return <button type="button" key={key} disabled={busy} aria-pressed={category === key}
-                onClick={() => { setCategory(category === key ? "" : key); setMode(null); }}>
+                onClick={() => { setCategory(category === key ? "" : key); setMode(null); setEditing(null); }}>
                 <span className="ids-area-icon"><Icon size={17} aria-hidden="true" /></span>
                 <strong>{title}</strong><span>{description}</span><ChevronRight className="ids-area-chevron" size={15} aria-hidden="true" />
               </button>;
@@ -170,19 +202,27 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
           <div className="direction-section-header">
             <h2>{groups.find(([key]) => key === category)?.[1] ?? "Mon travail"}</h2>
             <div className="direction-actions">
-              {category && <button className="text-button" type="button" onClick={() => { setCategory(""); setMode(null); }}>Toutes les rubriques</button>}
-              <button className="text-button" type="button" disabled={busy} onClick={() => setMode(mode === "activity" ? null : "activity")}>Consigner une activité</button>
-              <button className="sign-in-button" type="button" disabled={busy} onClick={() => setMode(mode === "task" ? null : "task")}><Plus size={16} /> Tâche personnelle</button>
+              {category && <button className="text-button" type="button" onClick={() => { setCategory(""); setMode(null); setEditing(null); }}>Toutes les rubriques</button>}
+              {commercialRole && <button type="button" className="text-button" disabled={busy}
+                onClick={() => { setEditing(null); setMode(mode === "personal-project" ? null : "personal-project"); }}>Projet personnel</button>}
+              <button className="text-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>Consigner une activité</button>
+              <button className="sign-in-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "task" ? null : "task"); }}><Plus size={16} /> Tâche personnelle</button>
             </div>
           </div>
-          {mode && <EntryForm key={mode} mode={mode} busy={busy} onSubmit={create} options={groups}
-            selectedCategory={category || groups[0][0]} onCancel={() => setMode(null)} />}
+          {mode && <EntryForm key={mode + (editing?.id ?? "")} mode={mode} busy={busy} onSubmit={create} options={groups}
+            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined}
+            onCancel={() => { setMode(null); setEditing(null); }} />}
           <div className="team-task-columns">
             <PersonalList title="Tâches personnelles" items={visiblePersonal.filter((entry) => entry.kind === "task")}
-              busy={busy} onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
-            <PersonalList title="Activités" items={visiblePersonal.filter((entry) => entry.kind === "activity")} busy={busy} />
+              busy={busy} onEdit={commercialRole ? (entry) => { setEditing(entry); setMode("task"); } : undefined}
+              onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
+            <PersonalList title="Activités" items={visiblePersonal.filter((entry) => entry.kind === "activity")} busy={busy}
+              onEdit={commercialRole ? (entry) => { setEditing(entry); setMode("activity"); } : undefined} />
+            {commercialRole && <PersonalList title="Projets personnels" items={visiblePersonal.filter((entry) => entry.kind === "project")}
+              busy={busy} onEdit={(entry) => { setEditing(entry); setMode("personal-project"); }}
+              onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />}
           </div>
-          {teamTasks}
+          {!commercialRole && teamTasks}
         </>
       ) : (
         <>
@@ -231,12 +271,12 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
 function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial }: {
   mode: FormMode; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onCancel: () => void;
   options?: readonly (readonly [string, string, string])[]; projects?: SharedEntry[];
-  selectedCategory?: string; initial?: SharedEntry;
+  selectedCategory?: string; initial?: SharedEntry | PersonalEntry;
 }) {
   return (
     <form className="team-task-form direction-entry" onSubmit={onSubmit}>
       <fieldset disabled={busy}>
-        <legend>{initial ? "Modifier " + sharedKinds[initial.kind].toLowerCase() : mode === "task" ? "Nouvelle tâche personnelle"
+        <legend>{initial ? "Modifier " + initial.title : mode === "personal-project" ? "Nouveau projet personnel" : mode === "task" ? "Nouvelle tâche personnelle"
           : mode === "activity" ? "Nouvelle activité" : sharedKinds[mode]}</legend>
         <label className="team-field">Titre<input name="title" required maxLength={120} defaultValue={initial?.title} /></label>
         {options && <label className="team-field">Rubrique<select name="category" defaultValue={selectedCategory}>
@@ -248,7 +288,7 @@ function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selected
         {mode !== "activity" && mode !== "idea" && <label className="team-field">Échéance
           <input name="dueOn" type="date" defaultValue={initial?.due_on ?? ""} />
         </label>}
-        {["task", "project", "campaign"].includes(mode) && <PlanFields initial={initial} project={mode === "project" || mode === "campaign"} />}
+        {["task", "project", "campaign", "personal-project"].includes(mode) && <PlanFields initial={initial} project={mode === "project" || mode === "campaign" || mode === "personal-project"} />}
         {mode === "content" && projects && <label className="team-field">Projet ou campagne
           <select name="projectId" defaultValue=""><option value="">Aucun</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -261,21 +301,22 @@ function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selected
   );
 }
 
-function PersonalList({ title, items, busy, onStatus }: {
-  title: string; items: PersonalEntry[]; busy: boolean; onStatus?: (entry: PersonalEntry) => void;
+function PersonalList({ title, items, busy, onStatus, onEdit }: {
+  title: string; items: PersonalEntry[]; busy: boolean; onStatus?: (entry: PersonalEntry) => void; onEdit?: (entry: PersonalEntry) => void;
 }) {
   return <section className="team-task-list">
     <h3>{title}</h3>
     {items.length === 0 && <p className="team-empty">Aucun élément dans cette rubrique.</p>}
     {items.map((entry) => <article key={entry.id} className="team-task">
       <h4>{entry.title}</h4>
-      <PlanDetails item={entry} />
+      <PlanDetails item={entry} project={entry.kind === "project"} />
       {entry.details && <p className="team-task-description">{entry.details}</p>}
       <div className="team-task-meta">
         {entry.due_on && <time dateTime={entry.due_on}>Échéance · {formatDate(entry.due_on)}</time>}
         {entry.kind === "activity" && <time dateTime={entry.created_at}>{formatDate(entry.created_at)}</time>}
+        {onEdit && <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(entry)}>Modifier</button>}
         {onStatus && <button className="text-button" type="button" disabled={busy} onClick={() => onStatus(entry)}>
-          {entry.status === "open" ? "Marquer comme terminée" : "Rouvrir la tâche"}
+          {entry.status === "open" ? "Marquer comme terminé" : "Rouvrir"}
         </button>}
       </div>
     </article>)}

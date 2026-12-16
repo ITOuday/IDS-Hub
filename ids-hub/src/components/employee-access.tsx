@@ -122,9 +122,6 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
     return () => { active = false; };
   }, [reload, onExpired]);
 
-  const managedTeams = (data?.teams ?? []).filter((team) =>
-    data?.memberships.some((member) => member.team_id === team.id
-      && member.user_id === data.userId && member.membership_role === "lead" && member.is_active));
   const displayName = data?.memberships.find((member) => member.user_id === data.userId)?.display_name ?? account.name;
   return (
     <section className="access-card team-home" aria-labelledby="space-title">
@@ -149,7 +146,7 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
       </p>}
       {account.isAdmin && adminPanel === "directory" && <EmployeeDirectory onExpired={onExpired}
         onUpdate={() => { setTeamError(""); setReload((value) => value + 1); }} />}
-      {account.isAdmin && adminPanel === "create" && <EmployeeForm onExpired={onExpired} teams={managedTeams}
+      {account.isAdmin && adminPanel === "create" && <EmployeeForm onExpired={onExpired}
         onCreated={() => { setTeamError(""); setReload((value) => value + 1); }} />}
       <Workspaces journey={account.journey} onExpired={onExpired} teamData={data}
         assignedTasks={data ? data.tasks.filter((task) => task.assignee_id === data.userId) : []} teamTasks={
@@ -160,14 +157,27 @@ function EmployeeHome({ account, error, onReplay, onExpired }: {
   );
 }
 
-function EmployeeForm({ onExpired, teams, onCreated }: {
+function EmployeeForm({ onExpired, onCreated }: {
   onExpired: (message?: string) => void;
-  teams: TeamWorkspaceData["teams"];
   onCreated: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState("");
+  const [teams, setTeams] = useState<TeamWorkspaceData["teams"]>([]);
+  const [teamLoadError, setTeamLoadError] = useState(false);
+  const [teamRetry, setTeamRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    accessRequest<{ teams: TeamWorkspaceData["teams"] }>("employee-teams").then((result) => {
+      if (active) { setTeams(result.teams); setTeamLoadError(false); }
+    }).catch((failure: unknown) => {
+      if (!active) return;
+      if (failure instanceof AccessRequestError && failure.status === 401) onExpired(failure.message);
+      else setTeamLoadError(true);
+    });
+    return () => { active = false; };
+  }, [teamRetry, onExpired]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,6 +212,7 @@ function EmployeeForm({ onExpired, teams, onCreated }: {
             {Object.entries(journeys).map(([key, journey]) => <option value={key} key={key}>{journey.label}</option>)}
           </select>
         </label>
+        {teamLoadError && <p role="alert">Équipes indisponibles. <button type="button" className="text-button" onClick={() => setTeamRetry((n) => n + 1)}>Réessayer</button></p>}
         {teams.length > 0 && <label>Équipe (facultatif)
           <select name="teamId" defaultValue="">
             <option value="">Aucune équipe</option>

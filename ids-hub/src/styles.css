@@ -439,3 +439,5 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 .ids-calendar-all-day { display: flex; align-items: center; gap: 7px; margin: 4px 0 12px; font-size: 13px; }
 .ids-calendar-agenda { margin-top: 15px; }
 .ids-calendar-agenda li { display: flex; gap: 10px; padding: 7px 0; }
+
+.direction-shared-card h4 > svg { display: inline-block; vertical-align: -2px; margin-right: 3px; color: var(--primary); }

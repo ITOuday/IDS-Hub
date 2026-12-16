@@ -1,3 +1,4 @@
+import type { CommercialDeskData } from "@/lib/commercial";
 import { useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
@@ -29,8 +30,8 @@ function minutes(value: FormDataEntryValue | null) {
   return hours * 60 + mins;
 }
 
-export function TeamCalendar({ data, workspace, onExpired }: {
-  data: TeamWorkspaceData | null; workspace: WorkspaceData; onExpired: (message?: string) => void;
+export function TeamCalendar({ data, workspace, commercial, onExpired }: {
+  data: TeamWorkspaceData | null; workspace: WorkspaceData; commercial?: CommercialDeskData | null; onExpired: (message?: string) => void;
 }) {
   const [selected, setSelected] = useState("");
   const [week, setWeek] = useState(monday);
@@ -63,10 +64,11 @@ export function TeamCalendar({ data, workspace, onExpired }: {
   const days = Array.from({ length: 7 }, (_, index) => shift(week, index));
   const shared = teamId === workspace.sharedTeamId ? workspace.shared : [];
   const tasks = (data?.tasks ?? []).filter((task) => task.team_id === teamId);
-  const dates = [...shared, ...tasks].flatMap((item) => [
+  const deliveries = commercial?.teamId === teamId ? commercial.requests.filter((row) => row.kind === "delivery" && row.scheduled_on) : [];
+  const dates = [...[...shared, ...tasks].flatMap((item) => [
     ...(item.starts_on ? [{ id: item.id + "-start", date: item.starts_on, title: item.title, label: "Début" }] : []),
     ...(item.due_on ? [{ id: item.id + "-due", date: item.due_on, title: item.title, label: "Échéance" }] : []),
-  ]).filter((event) => event.date >= week && event.date <= days[6]).sort((a, b) => a.date.localeCompare(b.date));
+  ]), ...deliveries.map((row) => ({ id: row.id, title: row.customer, date: row.scheduled_on!, label: "Livraison" }))].filter((event) => event.date >= week && event.date <= days[6]).sort((a, b) => a.date.localeCompare(b.date));
 
   async function save(action: string, input: object) {
     setError("");

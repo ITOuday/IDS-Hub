@@ -22,7 +22,7 @@ export const journeys = {
   sales_coordination: {
     label: "Coordination commerciale",
     title: "Donner le rythme à l’équipe commerciale",
-    description: "Suivez les priorités commerciales, les demandes clients et la coordination des livraisons avec votre équipe.",
+    description: "Organisez votre suivi clients, vos projets et vos activités dans Mon espace. Attribuez des tâches depuis Équipe commerciale et traitez les demandes de bons de livraison, de factures et de livraisons dans l’espace dédié.",
   },
   front_office: {
     label: "Front Office",

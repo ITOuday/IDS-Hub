@@ -1,3 +1,4 @@
+import { commercialRequest } from "./commercial.server";
 import { calendarRequest, parsePlanning, PlanningError } from "./planning.server";
 import { runExtras } from "./workspace-extras.server";
 import { runWorkspace, WorkspaceError } from "./workspaces.server";
@@ -99,13 +100,16 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const readTeam = action === "team-work" && request.method === "GET";
   const readCalendar = action === "team-calendar" && request.method === "GET";
   const writeCalendar = ["availability-add", "availability-remove"].includes(action);
+  const readCommercial = action === "commercial-desk" && request.method === "GET";
+  const writeCommercial = ["commercial-create", "commercial-process"].includes(action);
+  const readEnrollment = action === "employee-teams" && request.method === "GET";
   const readEmployees = action === "employee-directory" && request.method === "GET";
   const readWorkspace = action === "workspaces" && request.method === "GET";
   const readExtras = action === "workspace-extras" && request.method === "GET";
   const writeExtras = ["it-request", "it-status", "file-prepare", "file-finish", "file-download"].includes(action);
-  const writeWorkspace = ["personal-work", "personal-status", "shared-work", "shared-edit", "shared-state"].includes(action);
-  const write = request.method === "POST" && (writeWorkspace || writeExtras || writeCalendar || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
-  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !readCalendar && !write) return respond({ message: "Page introuvable." }, 404);
+  const writeWorkspace = ["personal-work", "personal-status", "personal-edit", "shared-work", "shared-edit", "shared-state"].includes(action);
+  const write = request.method === "POST" && (writeWorkspace || writeExtras || writeCalendar || writeCommercial || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
+  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !readCalendar && !readCommercial && !readEnrollment && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -175,6 +179,9 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
         Prefer: "return=representation",
       },
     });
+    if (readCommercial || writeCommercial) {
+      return respond(await commercialRequest(action, readCommercial ? {} : await readBody(request), user.id, rest));
+    }
     if (readCalendar || writeCalendar) {
       const input = readCalendar ? Object.fromEntries(url.searchParams) : await readBody(request);
       const result = await calendarRequest(action, input, rest);
@@ -277,6 +284,11 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       headers: { apikey: settings.secretKey },
     });
 
+    if (readEnrollment) {
+      const result = await readAdminData("ids_teams?select=id,name&order=name");
+      if (!result.ok) throw new AccessError(503, "La liste des équipes est indisponible.");
+      return respond({ teams: await result.json() });
+    }
     if (readEmployees) {
       const [teamResponse, membershipResponse] = await Promise.all([
         readAdminData("ids_teams?select=id,name&order=name"),
@@ -348,11 +360,9 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     const teamId = typeof input.teamId === "string" ? input.teamId : "";
     if (teamId) {
       if (!uuidPattern.test(teamId)) throw new AccessError(400, "Choisissez une équipe valide.");
-      const response = await rest("ids_team_memberships?select=team_id&team_id=eq." + teamId
-        + "&user_id=eq." + user.id + "&membership_role=eq.lead&is_active=eq.true");
+      const response = await readAdminData("ids_teams?select=id&id=eq." + teamId);
       if (!response.ok) throw new AccessError(503, "L’équipe n’a pas pu être vérifiée.");
-      const memberships = await response.json() as Pick<TeamMembership, "team_id">[];
-      if (!memberships.length) throw new AccessError(403, "Vous ne pouvez pas inscrire un salarié dans cette équipe.");
+      if (!(await response.json() as unknown[]).length) throw new AccessError(400, "Cette équipe n’existe plus.");
     }
     const result = await admin("/admin/users", "POST", {
       email, password, email_confirm: true,

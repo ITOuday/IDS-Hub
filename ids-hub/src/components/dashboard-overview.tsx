@@ -1,15 +1,17 @@
+import type { CommercialDeskData } from "@/lib/commercial";
 import { ArrowUpRight, CalendarDays, CheckCircle2, Headphones, LayoutGrid, ListChecks } from "lucide-react";
 import { sharedStates, type WorkspaceData } from "@/lib/workspaces";
 import type { TeamTask } from "@/lib/team-work";
 import type { WorkspaceExtras } from "@/lib/workspace-extras";
 
-type Destination = "personal" | "shared" | "support";
+type Destination = "personal" | "shared" | "support" | "commercial";
 const dayLabel = new Intl.DateTimeFormat("fr-TN", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export function DashboardOverview({ data, extras, assignedTasks, navigate }: {
+export function DashboardOverview({ data, extras, assignedTasks, commercial, navigate }: {
   data: WorkspaceData;
   extras: WorkspaceExtras | null;
   assignedTasks: TeamTask[];
+  commercial?: CommercialDeskData | null;
   navigate: (destination: Destination, section?: "planning" | "review") => void;
 }) {
   const tasks = data.personal.filter((entry) => entry.kind === "task");
@@ -54,6 +56,11 @@ export function DashboardOverview({ data, extras, assignedTasks, navigate }: {
         {data.sharedTeamId && <button type="button" className="ids-metric ids-metric-review" onClick={() => navigate("shared", "review")}>
           <span className="ids-metric-icon"><CheckCircle2 size={17} /></span><ArrowUpRight size={15} aria-hidden="true" />
           <strong>{awaiting}</strong><span>{data.lead ? "Contenus à valider" : "Mes contenus en validation"}</span>
+        </button>}
+        {commercial?.teamId && <button type="button" className="ids-metric ids-metric-review" onClick={() => navigate("commercial")}>
+          <span className="ids-metric-icon"><ListChecks size={17} /></span><ArrowUpRight size={15} aria-hidden="true" />
+          <strong>{commercial.requests.filter((request) => request.status !== "done").length}</strong>
+          <span>{commercial.lead ? "Demandes commerciales à traiter" : "Mes demandes commerciales en cours"}</span>
         </button>}
         <button type="button" className="ids-metric ids-metric-support" onClick={() => navigate("support")}>
           <span className="ids-metric-icon"><Headphones size={17} /></span><ArrowUpRight size={15} aria-hidden="true" />
