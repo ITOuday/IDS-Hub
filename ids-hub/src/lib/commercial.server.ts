@@ -1,3 +1,4 @@
+import { priorities } from "./planning";
 import { commercialKinds, commercialStatuses } from "./commercial";
 import { WorkspaceError } from "./workspaces.server";
 
@@ -20,6 +21,7 @@ function clean(value: unknown, max: number, required = false) {
 }
 async function json<T>(result: Response): Promise<T> {
   if (result.status === 401 || result.status === 403) throw new WorkspaceError(403, "Cette action est réservée à l’équipe autorisée.");
+  if (result.status === 400) throw new WorkspaceError(400, "Vérifiez les informations et joignez le document final ou renseignez sa référence Odoo.");
   if (!result.ok) throw new WorkspaceError(503, "Les demandes commerciales sont momentanément indisponibles.");
   return result.json() as Promise<T>;
 }
@@ -39,10 +41,12 @@ export async function commercialRequest(action: string, input: Record<string, un
     requests: await json(await rest("ids_commercial_requests?select=" + fields + filter + "&order=created_at.desc")) };
   if (action === "commercial-create") {
     if (typeof input.kind !== "string" || !Object.hasOwn(commercialKinds, input.kind)) throw new WorkspaceError(400, "Choisissez un type de demande.");
+    const priority = input.priority ?? "normal";
+    if(typeof priority!=="string" || !Object.hasOwn(priorities,priority)) throw new WorkspaceError(400,"Sélectionnez une priorité valide.");
     return json(await rest("ids_commercial_requests?select=" + fields, {
       method: "POST",
       body: JSON.stringify({ team_id: team.id, kind: input.kind, customer: clean(input.customer,160,true),
-        details: clean(input.details,2000,true), order_reference: clean(input.orderReference,120), due_on: date(input.dueOn) }),
+        details: clean(input.details,2000,true),priority, order_reference: clean(input.orderReference,120), due_on: date(input.dueOn) }),
     }));
   }
   if (typeof input.id !== "string" || !uuid.test(input.id) || typeof input.status !== "string"
@@ -53,9 +57,6 @@ export async function commercialRequest(action: string, input: Record<string, un
   if (request.kind === "quote") throw new WorkspaceError(403, "Traitez les demandes de devis depuis l’espace Devis.");
   if (!lead) throw new WorkspaceError(403, "Cette demande est réservée à son responsable.");
   const ref = request.kind === "delivery" ? "" : clean(input.odooReference,120);
-  if (request.kind !== "delivery" && input.status === "done" && !ref) {
-    throw new WorkspaceError(400, "Indiquez la référence Odoo avant de clôturer cette demande.");
-  }
   const scheduled = request.kind === "delivery" ? date(input.scheduledOn) : null;
   if (request.kind === "delivery" && input.status === "done" && !scheduled) {
     throw new WorkspaceError(400, "Indiquez la date de livraison avant de clôturer la demande.");

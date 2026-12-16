@@ -4,7 +4,7 @@ import { signedUrl } from "./workspace-extras.server";
 
 type Rest = (path:string,init?:RequestInit)=>Promise<Response>;
 type Context = { userId:string; journey:string; origin:string; rest:Rest; privileged:Rest; storage:Rest };
-const fields="id,requester_id,requester_name,customer,details,order_reference,due_on,status,odoo_reference,reply,quote_waiting,quote_follow_up_on,quote_order_ref,quote_order_state,quote_document_link";
+const fields="id,requester_id,requester_name,customer,details,order_reference,due_on,priority,status,odoo_reference,reply,quote_waiting,quote_follow_up_on,quote_order_ref,quote_order_state,quote_document_link";
 const bucket="ids-content-private";
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 function id(value:unknown) {

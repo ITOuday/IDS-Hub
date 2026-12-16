@@ -1,3 +1,4 @@
+import type { CommercialCalendarEntry } from "@/lib/commercial-collaboration";
 import type { DeliveryData } from "@/lib/deliveries";
 import type { CommercialDeskData } from "@/lib/commercial";
 import { useEffect, useState, type FormEvent } from "react";
@@ -31,11 +32,13 @@ function minutes(value: FormDataEntryValue | null) {
   return hours * 60 + mins;
 }
 
-export function TeamCalendar({ data, workspace, commercial, deliveryData, onExpired }: {
-  data: TeamWorkspaceData | null; workspace: WorkspaceData; commercial?: CommercialDeskData | null; deliveryData?: DeliveryData | null; onExpired: (message?: string) => void;
+export function TeamCalendar({ data, workspace, commercialWork, commercial, deliveryData, onExpired }: {
+  data: TeamWorkspaceData | null; workspace: WorkspaceData; commercialWork?:WorkspaceData | null; commercial?: CommercialDeskData | null; deliveryData?: DeliveryData | null; onExpired: (message?: string) => void;
 }) {
   const [selected, setSelected] = useState("");
   const [week, setWeek] = useState(monday);
+  const [commercialDates,setCommercialDates] = useState<CommercialCalendarEntry[]>([]);
+  const [agendaError,setAgendaError] = useState("");
   const [entries, setEntries] = useState<Availability[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -61,9 +64,19 @@ export function TeamCalendar({ data, workspace, commercial, deliveryData, onExpi
     return () => { live = false; };
   }, [teamId, week, refresh, onExpired]);
 
+  useEffect(() => {
+    setCommercialDates([]);setAgendaError("");
+    if(!teamId || teamId!==commercial?.teamId)return;
+    let active=true;
+    accessRequest<CommercialCalendarEntry[]>("commercial-calendar?start="+encodeURIComponent(week))
+      .then((entries)=>{if(active)setCommercialDates(entries);})
+      .catch((failure)=>{if(active)setAgendaError(accessError(failure));});
+    return ()=>{active=false;};
+  },[teamId,commercial?.teamId,week,refresh]);
+
   const roster = (data?.memberships ?? []).filter((member) => member.team_id === teamId && member.is_active);
   const days = Array.from({ length: 7 }, (_, index) => shift(week, index));
-  const shared = teamId === workspace.sharedTeamId ? workspace.shared : [];
+  const shared = commercialWork && teamId===commercialWork.sharedTeamId ? commercialWork.shared : teamId===workspace.sharedTeamId ? workspace.shared : [];
   const tasks = (data?.tasks ?? []).filter((task) => task.team_id === teamId);
   const runs = deliveryData?.teamId === teamId ? deliveryData.runs : [];
   const linked = new Set(runs.map((run) => run.request_id));
@@ -73,7 +86,9 @@ export function TeamCalendar({ data, workspace, commercial, deliveryData, onExpi
     ...(item.starts_on ? [{ id: item.id + "-start", date: item.starts_on, title: item.title, label: "Début" }] : []),
     ...(item.due_on ? [{ id: item.id + "-due", date: item.due_on, title: item.title, label: "Échéance" }] : []),
   ]), ...deliveries.map((row) => ({ id: row.id, title: row.customer, date: row.scheduled_on!, label: "Livraison" })),
-    ...runs.map((run) => ({ id: run.id, title: run.customer, date: run.scheduled_on, label: "Livraison" }))].filter((event) => event.date >= week && event.date <= days[6]).sort((a, b) => a.date.localeCompare(b.date));
+    ...runs.map((run) => ({ id: run.id, title: run.customer, date: run.scheduled_on, label: "Livraison"+(run.scheduled_time?" · "+run.scheduled_time.slice(0,5):"") })),
+    ...commercialDates.filter((entry)=>!runs.some((run)=>run.id===entry.id))
+      .map((entry)=>({id:entry.id+"-shared",title:entry.title,date:entry.day,label:entry.label+" · "+entry.member+(entry.at_time?" · "+entry.at_time.slice(0,5):"")}))].filter((event) => event.date >= week && event.date <= days[6]).sort((a, b) => a.date.localeCompare(b.date));
 
   async function save(action: string, input: object) {
     setError("");
@@ -164,6 +179,7 @@ export function TeamCalendar({ data, workspace, commercial, deliveryData, onExpi
         </div>}
         <section className="ids-dashboard-panel ids-calendar-agenda">
           <h3>Dates de travail cette semaine</h3>
+          {agendaError&&<p className="form-notice" role="alert">{agendaError}{" "}<button type="button" className="text-button" onClick={()=>setRefresh((n)=>n+1)}>Actualiser</button></p>}
           {dates.length === 0 ? <p className="ids-dashboard-empty">Aucune date de travail à afficher.</p> :
             <ul className="ids-dashboard-dates">{dates.map((event) => <li key={event.id}>
               <time dateTime={event.date}>{dateLabel.format(new Date(event.date))}</time>

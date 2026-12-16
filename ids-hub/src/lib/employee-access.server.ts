@@ -1,3 +1,4 @@
+import { collaborate } from "./commercial-collaboration.server";
 import { quoteRequest } from "./quotes.server";
 import { deliveryRequest } from "./deliveries.server";
 import { commercialRequest } from "./commercial.server";
@@ -104,6 +105,8 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const writeCalendar = ["availability-add", "availability-remove"].includes(action);
   const readDelivery = action === "delivery-desk" && request.method === "GET";
   const writeDelivery = ["delivery-plan","delivery-update"].includes(action);
+  const readCollab = ["commercial-collaboration","commercial-calendar"].includes(action) && request.method === "GET";
+  const writeCollab = ["commercial-comment","commercial-read-notices","commercial-file-prepare","commercial-file-finish","commercial-file-download","commercial-priority"].includes(action);
   const readQuotes = action === "quote-desk" && request.method === "GET";
   const writeQuotes = ["quote-note","quote-save","quote-file-prepare","quote-file-finish","quote-file-download"].includes(action);
   const readCommercial = action === "commercial-desk" && request.method === "GET";
@@ -114,8 +117,8 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const readExtras = action === "workspace-extras" && request.method === "GET";
   const writeExtras = ["it-request", "it-status", "file-prepare", "file-finish", "file-download"].includes(action);
   const writeWorkspace = ["personal-work", "personal-status", "personal-edit", "shared-work", "shared-edit", "shared-state"].includes(action);
-  const write = request.method === "POST" && (writeWorkspace || writeExtras || writeCalendar || writeCommercial || writeDelivery || writeQuotes || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
-  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !readCalendar && !readCommercial && !readEnrollment && !readDelivery && !readQuotes && !write) return respond({ message: "Page introuvable." }, 404);
+  const write = request.method === "POST" && (writeWorkspace || writeExtras || writeCalendar || writeCommercial || writeDelivery || writeQuotes || writeCollab || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
+  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !readCalendar && !readCommercial && !readEnrollment && !readDelivery && !readQuotes && !readCollab && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -200,7 +203,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       }
       return respond({ entries: rows });
     }
-    if (readWorkspace || writeWorkspace || readExtras || writeExtras || readDelivery || writeDelivery || readQuotes || writeQuotes) {
+    if (readWorkspace || writeWorkspace || readExtras || writeExtras || readDelivery || writeDelivery || readQuotes || writeQuotes || readCollab || writeCollab) {
       const privilegedRest = (path: string, init?: RequestInit) => fetch(settings.origin + "/rest/v1/" + path, {
         ...init,
         redirect: "error",
@@ -209,19 +212,21 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       if (readDelivery || writeDelivery) {
         return respond(await deliveryRequest(action, readDelivery ? {} : await readBody(request), user.id, rest, privilegedRest));
       }
-      if (readExtras || writeExtras || readQuotes || writeQuotes) {
+      if (readExtras || writeExtras || readQuotes || writeQuotes || readCollab || writeCollab) {
         const storage = (path: string, init?: RequestInit) => fetch(settings.origin + "/storage/v1/" + path, {
           ...init,
           redirect: "error",
           headers: { apikey: settings.secretKey, "Content-Type": "application/json" },
         });
+        if (readCollab || writeCollab) return respond(await collaborate(action, readCollab ? Object.fromEntries(url.searchParams) : await readBody(request),
+          { userId: user.id, origin: settings.origin, rest, privileged: privilegedRest, storage }));
         if (readQuotes || writeQuotes) return respond(await quoteRequest(action, readQuotes ? {} : await readBody(request), {
           userId: user.id, journey: account.journey, origin: settings.origin, rest, privileged: privilegedRest, storage,
         }));
         return respond(await runExtras(action, readExtras ? {} : await readBody(request),
           { userId: user.id, origin: settings.origin, rest, privilegedRest, storage }));
       }
-      return respond(await runWorkspace(action, readWorkspace ? {} : await readBody(request), { userId: user.id, rest, privilegedRest }));
+      return respond(await runWorkspace(action, readWorkspace ? Object.fromEntries(url.searchParams) : await readBody(request), { userId: user.id, rest, privilegedRest }));
     }
     if (readTeam) {
       const [teams, memberships, tasks] = await Promise.all([

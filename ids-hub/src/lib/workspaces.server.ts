@@ -6,7 +6,7 @@ type Rest = (path: string, init?: RequestInit) => Promise<Response>;
 type Context = { userId: string; rest: Rest; privilegedRest: Rest };
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const workSlug = "digital-communication";
+
 const categories = new Set<string>(Object.values(workspaceCategories).flatMap((group) => group.map(([key]) => key)));
 const transitions = ["submit", "request_changes", "approve", "publish", "complete", "reopen"];
 
@@ -44,7 +44,8 @@ async function result<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function teamContext({ rest, userId }: Context) {
+async function teamContext({ rest, userId }: Context, scope: unknown) {
+  const workSlug = scope === "commercial" ? "commercial-coordination" : "digital-communication";
   const [team] = await result<Array<{ id: string }>>(await rest("ids_teams?select=id&slug=eq." + workSlug));
   if (!team) return { teamId: null, lead: false };
   const [membership] = await result<Array<{ membership_role: string }>>(await rest(
@@ -58,8 +59,8 @@ export async function runWorkspace(action: string, input: Record<string, unknown
 
   if (action === "workspaces") {
     const [team, personal] = await Promise.all([
-      teamContext(context),
-      rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,priority,starts_on,steps,created_at,event_on,event_time,objective_target,objective_progress&order=created_at.desc").then((r) => result<unknown[]>(r)),
+      teamContext(context, input.teamScope),
+      input.teamScope === "commercial" ? Promise.resolve([]) : rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,priority,starts_on,steps,created_at,event_on,event_time,objective_target,objective_progress,calendar_team_id&order=created_at.desc").then((r) => result<unknown[]>(r)),
     ]);
     const [shared, events] = team.teamId ? await Promise.all([
       rest("ids_collaboration_items?select=id,creator_id,kind,title,details,due_on,status,priority,starts_on,steps,project_id&team_id=eq." + team.teamId
@@ -90,9 +91,12 @@ export async function runWorkspace(action: string, input: Record<string, unknown
       || !Number.isInteger(progress) || progress! < 0 || progress! > 1000000)) {
       throw new WorkspaceError(400, "Indiquez un objectif et une progression valides.");
     }
+    const calendarTeam = input.calendarTeamId || null;
+    if (calendarTeam !== null && (!validId(calendarTeam) || !eventDay)) throw new WorkspaceError(400, "Planifiez une date avant de partager ce rendez-vous.");
     const values = {
       ...entry, due_on: kind === "activity" || kind === "appointment" ? null : entry.due_on,
       ...(kind === "activity" || kind === "appointment" ? {} : parsePlanning(input)),
+      ...(Object.hasOwn(input,"calendarTeamId") ? {calendar_team_id: calendarTeam} : {}),
       category, event_on: eventDay, event_time: eventTime, objective_target: target, objective_progress: progress,
     };
     if (action === "personal-edit") {
@@ -117,11 +121,12 @@ export async function runWorkspace(action: string, input: Record<string, unknown
     return changed;
   }
 
-  const team = await teamContext(context);
+  const team = await teamContext(context, input.teamScope);
   if (!team.teamId) throw new WorkspaceError(403, "Vous n’avez pas accès à l’espace Marketing & Digitalisation.");
 
   if (action === "shared-work") {
     const { kind, projectId } = input;
+    if(input.teamScope==="commercial" && kind!=="project") throw new WorkspaceError(400,"Choisissez un projet d’équipe.");
     if (typeof kind !== "string" || !Object.hasOwn(sharedKinds, kind)
       || (projectId !== null && (kind !== "content" || !validId(projectId)))) {
       throw new WorkspaceError(400, "Vérifiez le type de contribution et le projet associé.");

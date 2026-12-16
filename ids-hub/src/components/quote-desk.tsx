@@ -1,14 +1,16 @@
+import { priorities } from "@/lib/planning";
+import type { ReactNode } from "react";
 import { useState, type FormEvent } from "react";
 import { Download, ExternalLink, FileText, MessageSquare, Plus } from "lucide-react";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
 import { orderStates,quoteStates,type Quote,type QuoteData,type QuoteDocument } from "@/lib/quotes";
 
-type Props = { data: QuoteData; selectedId: string | null; reload:()=>Promise<void>; onExpired:(message?:string)=>void };
+type Props = { data: QuoteData; selectedId: string | null; reload:()=>Promise<void>; onExpired:(message?:string)=>void; collaboration?:(quote:Quote)=>ReactNode };
 type Filter = "active"|"waiting"|"done"|"followups"|"orders"|"all";
 const dateFormat = new Intl.DateTimeFormat("fr-TN",{dateStyle:"medium",timeZone:"UTC"});
 const noteLabels = { question:"Informations demandées",answer:"Informations complémentaires",comment:"Commentaire" } as const;
 
-export function QuoteDesk({data,selectedId,reload,onExpired}:Props) {
+export function QuoteDesk({data,selectedId,reload,onExpired,collaboration}:Props) {
   const [filter,setFilter]=useState<Filter>(selectedId ? "all" : "active");
   const [form,setForm]=useState(false);
   const [query,setQuery]=useState("");
@@ -69,6 +71,7 @@ export function QuoteDesk({data,selectedId,reload,onExpired}:Props) {
         <div className="team-form-row">
           <label className="team-field">Client<input name="customer" required maxLength={160}/></label>
           <label className="team-field">Date souhaitée<input name="dueOn" type="date"/></label>
+          <label className="team-field">Priorité<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
         </div>
         <label className="team-field">Référence client (facultative)<input name="orderReference" maxLength={120}/></label>
         <label className="team-field">Articles, quantités et précisions<textarea name="details" rows={4} required maxLength={2000}/></label>
@@ -78,14 +81,14 @@ export function QuoteDesk({data,selectedId,reload,onExpired}:Props) {
     <div className="ids-quote-list">
       {!items.length && <p>Aucun devis dans cette vue.</p>}
       {items.map((quote)=><QuoteCard key={quote.id} quote={quote} data={data} initialOpen={quote.id===selectedId}
-        busy={busy} run={run} reload={reload} onExpired={onExpired}/>)}
+        busy={busy} run={run} reload={reload} onExpired={onExpired} extra={collaboration?.(quote)}/>)}
     </div>
   </section>;
 }
 
 type Run = (action:string,payload:object,message:string)=>Promise<boolean>;
-function QuoteCard({quote,data,busy,run,reload,onExpired,initialOpen}:{
-  quote:Quote;data:QuoteData;busy:boolean;run:Run;reload:()=>Promise<void>;onExpired:Props["onExpired"];initialOpen:boolean;
+function QuoteCard({quote,data,busy,run,reload,onExpired,initialOpen,extra}:{
+  quote:Quote;data:QuoteData;busy:boolean;run:Run;reload:()=>Promise<void>;onExpired:Props["onExpired"];initialOpen:boolean;extra?:ReactNode;
 }) {
   const [open,setOpen]=useState(initialOpen);
   const [edit,setEdit]=useState(false);
@@ -109,6 +112,7 @@ function QuoteCard({quote,data,busy,run,reload,onExpired,initialOpen}:{
     <div className="direction-section-header">
       <div><h4>{quote.customer}</h4><div className="team-task-meta">
         <span>{quote.requester_name}</span>
+        {quote.priority!=="normal" && <span className="ids-priority" data-level={quote.priority}>{priorities[quote.priority]}</span>}
         {quote.odoo_reference && <span>{quote.odoo_reference}</span>}
         {quote.due_on && <time dateTime={quote.due_on}>Souhaité · {dateFormat.format(new Date(quote.due_on))}</time>}
       </div></div>
@@ -126,6 +130,7 @@ function QuoteCard({quote,data,busy,run,reload,onExpired,initialOpen}:{
       {quote.reply && <p className="team-task-description">{quote.reply}</p>}
       {quote.status==="done" && quote.quote_document_link && <a className="text-button access-signout" href={quote.quote_document_link}
         target="_blank" rel="noreferrer"><ExternalLink size={15}/> Ouvrir le devis</a>}
+      {extra}
       <QuoteFiles quote={quote} files={files} canProcess={data.canProcess} reload={reload} onExpired={onExpired}/>
       <section className="ids-quote-thread" aria-label="Échanges">
         <h5><MessageSquare size={15}/> Échanges</h5>

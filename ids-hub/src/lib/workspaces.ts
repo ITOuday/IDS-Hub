@@ -74,6 +74,7 @@ export type PersonalEntry = Planning & {
   due_on: string | null;
   status: "open" | "done";
   created_at: string;
+  calendar_team_id?: string | null;
   event_on: string | null;
   event_time: string | null;
   objective_target: number | null;

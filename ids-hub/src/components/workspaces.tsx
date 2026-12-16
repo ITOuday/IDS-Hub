@@ -1,3 +1,5 @@
+import { CommercialConversation,CommercialNotices } from "./commercial-collaboration";
+import type { CommercialCollaboration } from "@/lib/commercial-collaboration";
 import { QuoteDesk } from "./quote-desk";
 import type { QuoteData } from "@/lib/quotes";
 import { DeliveryDesk } from "./delivery-desk";
@@ -52,6 +54,11 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [region, setRegion] = useState<Region>(journey === "logistics" ? "deliveries" : journey === "front_office" ? "quotes" : "overview");
   const [commercial, setCommercial] = useState<CommercialDeskData | null>(null);
   const [commercialError, setCommercialError] = useState("");
+  const [commercialWork,setCommercialWork] = useState<WorkspaceData | null>(null);
+  const [collaboration,setCollaboration] = useState<CommercialCollaboration | null>(null);
+  const [hubView,setHubView] = useState<"requests"|"projects"|"notices">("requests");
+  const [requestFocus,setRequestFocus] = useState<string | null>(null);
+  const [hubError,setHubError] = useState("");
   const [editing, setEditing] = useState<PersonalEntry | null>(null);
   const commercialRole = journey === "sales_coordination";
   const salesRole = journey === "sales";
@@ -59,7 +66,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const quickRole = salesRole || logisticsRole;
   const deliveryRole = commercialRole || logisticsRole;
   const frontOfficeRole = journey === "front_office";
-  const quoteRole = frontOfficeRole || commercialRole || salesRole || journey === "operations";
+  const quoteRole = frontOfficeRole || commercialRole || salesRole || logisticsRole || journey === "operations";
   const personalTools = commercialRole || quickRole || frontOfficeRole;
   const [quoteData,setQuoteData] = useState<QuoteData | null>(null);
   const [quoteError,setQuoteError] = useState("");
@@ -118,6 +125,61 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     setCommercial(requests);
   }
 
+  const commercialTeam = commercial?.teamId;
+  useEffect(() => {
+    if (!commercialTeam) return;
+    let active = true;
+    async function refresh() {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const [work,collab,requests,quotes]=await Promise.all([
+          accessRequest<WorkspaceData>("workspaces?teamScope=commercial"),
+          accessRequest<CommercialCollaboration>("commercial-collaboration"),
+          accessRequest<CommercialDeskData>("commercial-desk"),
+          region==="quotes" ? accessRequest<QuoteData>("quote-desk") : Promise.resolve(null),
+        ]);
+        if(active){
+          setCommercialWork(work);setCollaboration(collab);setCommercial(requests);setHubError("");
+          if(quotes)setQuoteData(quotes);
+        }
+      } catch(failure) {
+        if(active) setHubError(accessError(failure));
+      }
+    }
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{active=false;window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[commercialTeam,region,retry]);
+
+  async function reloadCollaboration() {
+    const [data,requests]=await Promise.all([
+      accessRequest<CommercialCollaboration>("commercial-collaboration"),
+      accessRequest<CommercialDeskData>("commercial-desk"),
+    ]);
+    setCollaboration(data);setCommercial(requests);setHubError("");
+  }
+
+  async function runCommercialProject(action:string,data:object) {
+    setBusy(true);setHubError("");
+    try {
+      await accessRequest(action,{...data,teamScope:"commercial"});
+      try { setCommercialWork(await accessRequest<WorkspaceData>("workspaces?teamScope=commercial")); }
+      catch {setHubError("Modification enregistrée. Actualisez pour voir le dernier état.");}
+      return true;
+    } catch(failure) {
+      if(failure instanceof AccessRequestError && failure.status===401) onExpired(failure.message);
+      else setHubError(accessError(failure));
+      return false;
+    } finally {setBusy(false);}
+  }
+  function createCommercialProject(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f=new FormData(event.currentTarget);
+    void runCommercialProject("shared-work",{title:f.get("title"),details:f.get("details"),
+      dueOn:f.get("dueOn")||null,kind:"project",projectId:null,...planningInput(f)}).then((ok)=>{if(ok)setMode(null);});
+  }
+
   async function reloadCommercial() {
     setCommercial(await accessRequest<CommercialDeskData>("commercial-desk"));
   }
@@ -130,6 +192,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   function navigate(destination: Region, section?: SharedView) {
     setRegion(destination);
     setQuoteFocus(null);
+    setRequestFocus(null);
     setDeliveryRequest(null);
     setQuick(false);
     setLogged(false);
@@ -167,7 +230,8 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     const personal = mode === "task" || mode === "activity" || mode === "personal-project" || mode === "objective" || mode === "appointment";
     void run(personal ? (editing ? "personal-edit" : "personal-work") : "shared-work", personal
       ? { ...base, id: editing?.id, kind: mode === "personal-project" ? "project" : mode, category: fields.get("category"),
-        eventDay: fields.get("eventDay"), eventTime: fields.get("eventTime"), target: fields.get("target"), progress: fields.get("progress") }
+        eventDay: fields.get("eventDay"), eventTime: fields.get("eventTime"),
+        calendarTeamId: commercialTeam && fields.get("shareCalendar")==="on" ? commercialTeam : null, target: fields.get("target"), progress: fields.get("progress") }
       : { ...base, kind: mode, projectId: fields.get("projectId") || null },
     ).then((success) => { if (success) { setMode(null); setEditing(null); } });
   }
@@ -203,7 +267,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         </button>}
         {commercialRole && <button type="button" aria-pressed={region === "team"} disabled={busy} onClick={() => navigate("team")}>Équipe commerciale</button>}
         {(commercial?.teamId || commercialRole) && <button type="button" aria-pressed={region === "commercial"} disabled={busy}
-          onClick={() => navigate("commercial")}>Demandes commerciales</button>}
+          onClick={() => navigate("commercial")}>Commercial & Logistique{collaboration?.notices.some((notice)=>!notice.read_at) && " · "+collaboration.notices.filter((notice)=>!notice.read_at).length}</button>}
         <button type="button" aria-pressed={region === "calendar"} disabled={busy} onClick={() => navigate("calendar")}>
           <CalendarDays size={16} aria-hidden="true" /> Calendrier
         </button>
@@ -224,7 +288,10 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
         </>
         : region === "quotes" ? (quoteData?.teamId
-          ? <QuoteDesk key={quoteFocus ?? "quotes"} data={quoteData} selectedId={quoteFocus} reload={reloadQuotes} onExpired={onExpired} />
+          ? <QuoteDesk key={quoteFocus ?? "quotes"} data={quoteData} selectedId={quoteFocus} reload={reloadQuotes} onExpired={onExpired}
+            collaboration={(quote)=><CommercialConversation data={collaboration} subjectId={quote.id} scope="request"
+              request={quote} canPlan={quoteData.canProcess} comments={false} reload={async()=>{await Promise.all([reloadCollaboration(),reloadQuotes()]);}}
+              onExpired={onExpired}/>} />
           : quoteError ? <p className="form-notice" role="alert">{quoteError}{" "}
             <button type="button" className="text-button" onClick={()=>setRetry((value)=>value+1)}>Réessayer</button></p>
           : <p>{quoteData ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des devis…"}</p>)
@@ -235,19 +302,53 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             <button className="text-button" type="button" onClick={()=>setRetry((value)=>value+1)}>Réessayer</button>
             </p> : <p>{deliveryData ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des livraisons…"}</p>)
         : region === "team" ? <>{teamTasks ?? <p>Aucune équipe ne vous est attribuée.</p>}</>
-        : region === "commercial" ? (commercial?.teamId
-          ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired}
+        : region === "commercial" ? (
+          commercialTeam && commercial ? <section className="ids-dashboard" aria-labelledby="commercial-hub-title">
+            <header className="ids-dashboard-banner"><div><h2 id="commercial-hub-title">Commercial & Logistique</h2>
+              <p>Projets, demandes, documents et opérations de l’équipe.</p></div><FolderKanban size={26} aria-hidden="true"/></header>
+            <nav className="direction-nav direction-subnav" aria-label="Espace commercial partagé">
+              <button type="button" aria-pressed={hubView==="requests"} onClick={()=>{setHubView("requests");setMode(null);}}>Demandes</button>
+              <button type="button" aria-pressed={hubView==="projects"} onClick={()=>{setHubView("projects");setMode(null);}}>Projets partagés</button>
+              <button type="button" aria-pressed={hubView==="notices"} onClick={()=>{setHubView("notices");setMode(null);}}>Notifications</button>
+              {deliveryRole && <button type="button" onClick={()=>navigate("deliveries")}>Livraisons</button>}
+              <button type="button" onClick={()=>navigate("calendar")}>Calendrier</button>
+            </nav>
+            {hubError && <p className="form-notice" role="alert">{hubError}{" "}
+              <button className="text-button" type="button" onClick={()=>setRetry((n)=>n+1)}>Actualiser</button></p>}
+            {hubView==="requests" && <CommercialDesk key={requestFocus??"commercial-desk"} data={commercial} initialId={requestFocus}
+              reload={reloadCollaboration} onExpired={onExpired}
               openQuote={quoteRole ? (request)=>{navigate("quotes");setQuoteFocus(request.id);} : undefined}
-              dispatched={new Set((deliveryData?.runs ?? []).map((run)=>run.request_id).filter((id): id is string=>!!id))}
-              planDelivery={commercial.lead ? (request)=>{navigate("deliveries");setDeliveryRequest(request);} : undefined} />
+              dispatched={new Set((deliveryData?.runs??[]).map(run=>run.request_id).filter((id):id is string=>!!id))}
+              planDelivery={commercial.lead ? (request)=>{navigate("deliveries");setDeliveryRequest(request);} : undefined}
+              collaboration={(request)=><CommercialConversation data={collaboration} subjectId={request.id} scope="request"
+                canPlan={request.kind==="quote"?commercial.quotes:commercial.lead} canReturn={commercial.lead&&request.kind!=="quote"}
+                request={request} comments={request.kind!=="quote"} reload={reloadCollaboration} onExpired={onExpired}/>}/>}
+            {hubView==="projects" && <section aria-label="Projets partagés">
+              <div className="direction-section-header"><h3>Projets partagés</h3><button type="button" className="sign-in-button ids-calendar-add"
+                disabled={busy} onClick={()=>setMode(mode==="project"?null:"project")}>Créer un projet</button></div>
+              {mode==="project"&& <EntryForm mode="project" busy={busy} onSubmit={createCommercialProject} onCancel={()=>setMode(null)}/>}
+              {!commercialWork && <p role="status">Chargement des projets…</p>}
+              {commercialWork && !commercialWork.shared.length && <p>Aucun projet partagé pour le moment.</p>}
+              {commercialWork && commercialWork.shared.filter((item)=>item.kind==="project").map((item)=><div key={item.id} className="ids-commercial-project">
+                <SharedCard item={item} workspace={commercialWork} busy={busy} run={runCommercialProject}
+                  files={[]} allowFiles={false} reloadFiles={reloadCollaboration} onExpired={onExpired}/>
+                <CommercialConversation data={collaboration} scope="project" subjectId={item.id} reload={reloadCollaboration} onExpired={onExpired}/>
+              </div>)}
+            </section>}
+            {hubView==="notices" && <CommercialNotices notices={collaboration?.notices??[]} open={(id)=>{
+              const request=commercial.requests.find((row)=>row.id===id);
+              if(request?.kind==="quote"&&quoteRole){navigate("quotes");setQuoteFocus(id);}
+              else {setHubView("requests");setRequestFocus(id);}
+            }} mark={async()=>{await accessRequest("commercial-read-notices",{});await reloadCollaboration();}}/>}
+          </section>
           : commercialError ? <p className="form-notice" role="alert">{commercialError}{" "}
-            <button className="text-button" type="button" onClick={() => setRetry((value) => value + 1)}>Réessayer</button></p>
+            <button className="text-button" type="button" onClick={()=>setRetry((n)=>n+1)}>Réessayer</button></p>
           : <p>{commercial ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des demandes…"}</p>)
         : region === "personal-calendar" || region === "report" ? <>
           <div className="direction-actions ids-calendar-agenda"><button className="text-button" type="button" onClick={() => navigate("personal")}>Retour à Mon espace</button></div>
           <PersonalPlanning key={region} entries={workspace.personal} report={region === "report"} />
         </>
-        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} commercial={commercial} deliveryData={deliveryData} onExpired={onExpired} />
+        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} commercialWork={commercialWork} commercial={commercial} deliveryData={deliveryData} onExpired={onExpired} />
         : region === "support" ? (
           extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
             : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}
@@ -296,7 +397,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             <h2>{groups.find(([key]) => key === category)?.[1] ?? "Mon travail"}</h2>
             <div className="direction-actions">
               {category && <button className="text-button" type="button" onClick={() => { setCategory(""); setMode(null); setEditing(null); }}>Toutes les rubriques</button>}
-              {salesRole && <button type="button" className="text-button" disabled={busy} onClick={() => {
+              {(salesRole || commercialTeam) && <button type="button" className="text-button" disabled={busy} onClick={() => {
                 setQuick(false); setEditing(null); setMode(mode === "appointment" ? null : "appointment");
               }}>Rendez-vous</button>}
               {salesRole && <button type="button" className="text-button" disabled={busy} onClick={() => {
@@ -309,7 +410,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             </div>
           </div>
           {mode && <EntryForm key={mode + (editing?.id ?? "")} mode={mode} busy={busy} onSubmit={create} options={groups}
-            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined} salesRole={quickRole}
+            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined} salesRole={quickRole} calendarTeam={commercialTeam}
             onCancel={() => { setMode(null); setEditing(null); }} />}
           <div className="team-task-columns">
             <PersonalList title="Tâches personnelles" items={visiblePersonal.filter((entry) => entry.kind === "task")}
@@ -376,10 +477,10 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   );
 }
 
-function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial, salesRole = false }: {
+function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial, salesRole = false, calendarTeam }: {
   mode: FormMode; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onCancel: () => void;
   options?: readonly (readonly [string, string, string])[]; projects?: SharedEntry[];
-  selectedCategory?: string; initial?: SharedEntry | PersonalEntry; salesRole?: boolean;
+  selectedCategory?: string; initial?: SharedEntry | PersonalEntry; salesRole?: boolean; calendarTeam?: string | null;
 }) {
   const personal = initial && "event_on" in initial ? initial : undefined;
   return (
@@ -402,6 +503,9 @@ function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selected
           <label className="team-field">Date<input type="date" name="eventDay" required={!initial || mode === "appointment"} defaultValue={personal?.event_on ?? ""} /></label>
           <label className="team-field">Heure (Tunis)<input type="time" name="eventTime" defaultValue={personal?.event_time?.slice(0,5) ?? ""} /></label>
         </div>}
+        {calendarTeam && (mode==="appointment" || (mode==="activity" && salesRole)) &&
+          <label className="ids-calendar-all-day"><input type="checkbox" name="shareCalendar" defaultChecked={personal?.calendar_team_id===calendarTeam}/>
+            Afficher le titre et l’horaire dans le calendrier d’équipe</label>}
         {mode === "objective" && <div className="team-form-row">
           <label className="team-field">Cible chiffrée (facultative)<input type="number" name="target" min={1} max={1000000} defaultValue={personal?.objective_target ?? ""} /></label>
           <label className="team-field">Réalisé<input type="number" name="progress" min={0} max={1000000} defaultValue={personal?.objective_progress ?? 0} /></label>
