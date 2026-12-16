@@ -36,8 +36,8 @@ export const journeys = {
   },
   logistics: {
     label: "Logistique",
-    title: "Coordonner les livraisons",
-    description: "Gardez une vue sur les livraisons, le parc automobile et les demandes opérationnelles liées aux mouvements et aux achats.",
+    title: "Vos livraisons à portée de main",
+    description: "Ouvrez Livraisons pour retrouver vos arrêts, appeler un contact et signaler l’avancement. Gardez vos tâches de véhicules, d’import/export et d’achats dans Mon espace, et indiquez vos créneaux dans Calendrier."
   },
   technical: {
     label: "Projets techniques",

@@ -6,7 +6,9 @@ import { commercialKinds, commercialStatuses, type CommercialDeskData, type Comm
 type Actions = { reload: () => Promise<void>; onExpired: (message?: string) => void };
 const dateLabel = new Intl.DateTimeFormat("fr-TN", { dateStyle: "medium", timeZone: "UTC" });
 
-export function CommercialDesk({ data, reload, onExpired }: Actions & { data: CommercialDeskData }) {
+export function CommercialDesk({ data, reload, onExpired, planDelivery, dispatched }: Actions & {
+  data: CommercialDeskData; planDelivery?: (request: CommercialRequest) => void; dispatched?: ReadonlySet<string>;
+}) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("active");
   const [busy, setBusy] = useState(false);
@@ -66,13 +68,15 @@ export function CommercialDesk({ data, reload, onExpired }: Actions & { data: Co
     </form>}
     <div className="direction-shared-list">{requests.map((request) =>
       <RequestCard key={request.id + request.status + request.odoo_reference + request.scheduled_on + request.reply}
-        request={request} lead={request.kind === "quote" ? data.quotes : data.lead} showRequester={data.lead || data.quotes} reload={reload} onExpired={onExpired} />)}
+        request={request} lead={request.kind === "quote" ? data.quotes : data.lead} showRequester={data.lead || data.quotes} planDelivery={planDelivery} dispatched={dispatched?.has(request.id)} reload={reload} onExpired={onExpired} />)}
       {!requests.length && <p>Aucune demande à afficher.</p>}
     </div>
   </section>;
 }
 
-function RequestCard({ request, lead, showRequester, reload, onExpired }: Actions & { request: CommercialRequest; lead: boolean; showRequester: boolean }) {
+function RequestCard({ request, lead, showRequester, reload, onExpired, planDelivery, dispatched }: Actions & {
+  request: CommercialRequest; lead: boolean; showRequester: boolean; planDelivery?: (request: CommercialRequest) => void; dispatched?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -111,10 +115,13 @@ function RequestCard({ request, lead, showRequester, reload, onExpired }: Action
       <time dateTime={request.scheduled_on}>Livraison prévue · {dateLabel.format(new Date(request.scheduled_on))}</time>
     </div>}
     {request.reply && <p className="team-task-description">{request.reply}</p>}
-    {lead && <button className="text-button direction-inline-action" type="button" onClick={() => setEditing(!editing)}>
+    {lead && delivery && planDelivery && (request.status !== "done" || dispatched) && <button className="text-button direction-inline-action" type="button" onClick={()=>planDelivery(request)}>
+      {dispatched ? "Voir le planning" : "Affecter la livraison"}
+    </button>}
+    {lead && !dispatched && <button className="text-button direction-inline-action" type="button" onClick={() => setEditing(!editing)}>
       {editing ? "Fermer" : "Traiter la demande"}
     </button>}
-    {lead && editing && <form className="team-task-form" onSubmit={process}>
+    {lead && !dispatched && editing && <form className="team-task-form" onSubmit={process}>
       <fieldset disabled={busy}>
         <label className="team-field">Statut<select name="status" defaultValue={request.status}>
           {Object.entries(commercialStatuses).map(([state,label]) => <option key={state} value={state}>{label}</option>)}

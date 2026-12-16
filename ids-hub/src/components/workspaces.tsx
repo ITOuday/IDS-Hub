@@ -1,3 +1,7 @@
+import { DeliveryDesk } from "./delivery-desk";
+import { QuickLogisticsLog } from "./quick-logistics-log";
+import type { DeliveryData } from "@/lib/deliveries";
+import type { CommercialRequest } from "@/lib/commercial";
 import { QuickSalesLog } from "./quick-sales-log";
 import { CommercialDesk } from "./commercial-desk";
 import { PersonalPlanning } from "./personal-planning";
@@ -18,7 +22,7 @@ import {
   type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
 } from "@/lib/workspaces";
 
-type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report";
+type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report" | "deliveries";
 type SharedView = "projects" | "planning" | "ideas" | "review";
 type FormMode = "task" | "activity" | "personal-project" | "objective" | "appointment" | SharedKind;
 
@@ -43,13 +47,19 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   teamData: TeamWorkspaceData | null;
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
-  const [region, setRegion] = useState<Region>("overview");
+  const [region, setRegion] = useState<Region>(journey === "logistics" ? "deliveries" : "overview");
   const [commercial, setCommercial] = useState<CommercialDeskData | null>(null);
   const [commercialError, setCommercialError] = useState("");
   const [editing, setEditing] = useState<PersonalEntry | null>(null);
   const commercialRole = journey === "sales_coordination";
   const salesRole = journey === "sales";
-  const personalTools = commercialRole || salesRole;
+  const logisticsRole = journey === "logistics";
+  const quickRole = salesRole || logisticsRole;
+  const deliveryRole = commercialRole || logisticsRole;
+  const personalTools = commercialRole || quickRole;
+  const [deliveryData,setDeliveryData] = useState<DeliveryData | null>(null);
+  const [deliveryError,setDeliveryError] = useState("");
+  const [deliveryRequest,setDeliveryRequest] = useState<CommercialRequest | null>(null);
   const [quick, setQuick] = useState(false);
   const [logged, setLogged] = useState(false);
   const [extras, setExtras] = useState<WorkspaceExtras | null>(null);
@@ -60,7 +70,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" || journey === "sales" ? workspaceCategories[journey] : fallbackCategories;
+  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" || journey === "sales" || journey === "logistics" ? workspaceCategories[journey] : fallbackCategories;
 
   useEffect(() => {
     let active = true;
@@ -78,8 +88,19 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     accessRequest<CommercialDeskData>("commercial-desk").then((data) => {
       if (active) { setCommercial(data); setCommercialError(""); }
     }).catch((failure: unknown) => { if (active) setCommercialError(accessError(failure)); });
+    if (deliveryRole) accessRequest<DeliveryData>("delivery-desk").then((data) => {
+      if (active) {setDeliveryData(data);setDeliveryError("");}
+    }).catch((failure: unknown) => { if (active) setDeliveryError(accessError(failure)); });
     return () => { active = false; };
-  }, [onExpired, retry]);
+  }, [onExpired, retry, deliveryRole]);
+
+  async function reloadDeliveries() {
+    const [data,requests] = await Promise.all([
+      accessRequest<DeliveryData>("delivery-desk"), accessRequest<CommercialDeskData>("commercial-desk"),
+    ]);
+    setDeliveryData(data);
+    setCommercial(requests);
+  }
 
   async function reloadCommercial() {
     setCommercial(await accessRequest<CommercialDeskData>("commercial-desk"));
@@ -92,6 +113,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
 
   function navigate(destination: Region, section?: SharedView) {
     setRegion(destination);
+    setDeliveryRequest(null);
     setQuick(false);
     setLogged(false);
     if (section && destination === "shared") setView(section);
@@ -152,6 +174,8 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         <button type="button" aria-pressed={region === "overview"} disabled={busy} onClick={() => navigate("overview")}>
           <LayoutDashboard size={16} aria-hidden="true" /> Vue d’ensemble
         </button>
+        {deliveryRole && <button type="button" aria-pressed={region === "deliveries"} disabled={busy}
+          onClick={() => navigate("deliveries")}>{commercialRole ? "Planning livraisons" : "Livraisons"}</button>}
         <button type="button" aria-pressed={region === "personal"} disabled={busy} onClick={() => navigate("personal")}>
           <ListChecks size={16} aria-hidden="true" /> Mon espace
         </button>
@@ -180,9 +204,17 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         </div>}
         <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
         </>
+        : region === "deliveries" ? (deliveryData?.teamId
+          ? <DeliveryDesk key={deliveryRequest?.id ?? "delivery-desk"} data={deliveryData} request={deliveryRequest}
+            reload={reloadDeliveries} onExpired={onExpired} availability={()=>navigate("calendar")} />
+          : deliveryError ? <p className="form-notice" role="alert">{deliveryError}{" "}
+            <button className="text-button" type="button" onClick={()=>setRetry((value)=>value+1)}>Réessayer</button>
+            </p> : <p>{deliveryData ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des livraisons…"}</p>)
         : region === "team" ? <>{teamTasks ?? <p>Aucune équipe ne vous est attribuée.</p>}</>
         : region === "commercial" ? (commercial?.teamId
-          ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired} />
+          ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired}
+              dispatched={new Set((deliveryData?.runs ?? []).map((run)=>run.request_id).filter((id): id is string=>!!id))}
+              planDelivery={commercial.lead ? (request)=>{navigate("deliveries");setDeliveryRequest(request);} : undefined} />
           : commercialError ? <p className="form-notice" role="alert">{commercialError}{" "}
             <button className="text-button" type="button" onClick={() => setRetry((value) => value + 1)}>Réessayer</button></p>
           : <p>{commercial ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des demandes…"}</p>)
@@ -190,7 +222,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
           <div className="direction-actions ids-calendar-agenda"><button className="text-button" type="button" onClick={() => navigate("personal")}>Retour à Mon espace</button></div>
           <PersonalPlanning key={region} entries={workspace.personal} report={region === "report"} />
         </>
-        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} commercial={commercial} onExpired={onExpired} />
+        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} commercial={commercial} deliveryData={deliveryData} onExpired={onExpired} />
         : region === "support" ? (
           extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
             : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}
@@ -204,7 +236,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             <button type="button" className="text-button" onClick={() => navigate("personal-calendar")}>Calendrier personnel</button>
             <button type="button" className="text-button" onClick={() => navigate("report")}>Rapports personnels</button>
           </div>}
-          {salesRole && <section className="ids-sales-quick">
+          {quickRole && <section className="ids-sales-quick">
             <div className="direction-actions">
               <button type="button" className="sign-in-button" disabled={busy} aria-expanded={quick}
                 onClick={() => { setQuick(!quick); setMode(null); setEditing(null); setLogged(false); }}>
@@ -215,11 +247,14 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
                 Planifier une activité
               </button>
             </div>
-            {quick && <QuickSalesLog busy={busy} cancel={() => setQuick(false)} submit={(values) => {
-              void run("personal-work", values).then((success) => {
-                if (success) { setQuick(false); setLogged(true); setCategory(""); }
-              });
-            }} />}
+            {quick && (() => {
+              const QuickLog = logisticsRole ? QuickLogisticsLog : QuickSalesLog;
+              return <QuickLog busy={busy} cancel={() => setQuick(false)} submit={(values) => {
+                void run("personal-work", values).then((success) => {
+                  if (success) { setQuick(false); setLogged(true); setCategory(""); }
+                });
+              }} />;
+            })()}
             {logged && <p className="access-success" role="status">Activité consignée.</p>}
           </section>}
           <div className="direction-areas" aria-label="Rubriques de votre espace">
@@ -244,12 +279,12 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
               }}>Objectif</button>}
               {personalTools && <button type="button" className="text-button" disabled={busy}
                 onClick={() => { setQuick(false); setEditing(null); setMode(mode === "personal-project" ? null : "personal-project"); }}>Projet personnel</button>}
-              {!salesRole && <button className="text-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>Consigner une activité</button>}
+              {!quickRole && <button className="text-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>Consigner une activité</button>}
               <button className="sign-in-button" type="button" disabled={busy} onClick={() => { setQuick(false); setEditing(null); setMode(mode === "task" ? null : "task"); }}><Plus size={16} /> Tâche personnelle</button>
             </div>
           </div>
           {mode && <EntryForm key={mode + (editing?.id ?? "")} mode={mode} busy={busy} onSubmit={create} options={groups}
-            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined} salesRole={salesRole}
+            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined} salesRole={quickRole}
             onCancel={() => { setMode(null); setEditing(null); }} />}
           <div className="team-task-columns">
             <PersonalList title="Tâches personnelles" items={visiblePersonal.filter((entry) => entry.kind === "task")}
@@ -257,7 +292,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
               onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
             <PersonalList title="Activités" items={visiblePersonal.filter((entry) => entry.kind === "activity")} busy={busy}
               onEdit={personalTools ? (entry) => { setQuick(false); setEditing(entry); setMode("activity"); } : undefined}
-              onStatus={salesRole ? (entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" }) : undefined} />
+              onStatus={quickRole ? (entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" }) : undefined} />
             {personalTools && <PersonalList title="Projets personnels" items={visiblePersonal.filter((entry) => entry.kind === "project")}
               busy={busy} onEdit={(entry) => { setEditing(entry); setMode("personal-project"); }}
               onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />}

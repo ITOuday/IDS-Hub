@@ -1,5 +1,12 @@
 import type { Planning } from "./planning";
 export const workspaceCategories = {
+  logistics: [
+    ["deliveries", "Livraisons", "Préparation, trajets et suivi"],
+    ["vehicles", "Véhicules", "Disponibilité, entretien et interventions"],
+    ["import_export", "Import / Export", "Dossiers et expéditions"],
+    ["purchases", "Achats de bureau", "Fournitures et suivi des achats"],
+    ["operations", "Demandes opérationnelles", "Actions à traiter et points bloquants"],
+  ],
   sales: [
     ["sales", "Vente", "Opportunités et actions commerciales"],
     ["prospecting", "Prospection", "Nouveaux contacts et relances"],
