@@ -1,5 +1,12 @@
 import type { Planning } from "./planning";
 export const workspaceCategories = {
+  front_office: [
+    ["quotations","Devis","Préparation, envoi et suivi des offres"],
+    ["orders","Commandes","Confirmation, préparation et expédition"],
+    ["followups","Relances","Échéances et actions de suivi"],
+    ["customer_requests","Demandes clients","Informations et demandes à traiter"],
+    ["coordination","Coordination commerciale","Priorités et actions en commun"],
+  ],
   logistics: [
     ["deliveries", "Livraisons", "Préparation, trajets et suivi"],
     ["vehicles", "Véhicules", "Disponibilité, entretien et interventions"],

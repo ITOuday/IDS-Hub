@@ -1,3 +1,5 @@
+import { QuoteDesk } from "./quote-desk";
+import type { QuoteData } from "@/lib/quotes";
 import { DeliveryDesk } from "./delivery-desk";
 import { QuickLogisticsLog } from "./quick-logistics-log";
 import type { DeliveryData } from "@/lib/deliveries";
@@ -22,7 +24,7 @@ import {
   type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
 } from "@/lib/workspaces";
 
-type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report" | "deliveries";
+type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report" | "deliveries" | "quotes";
 type SharedView = "projects" | "planning" | "ideas" | "review";
 type FormMode = "task" | "activity" | "personal-project" | "objective" | "appointment" | SharedKind;
 
@@ -47,7 +49,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   teamData: TeamWorkspaceData | null;
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
-  const [region, setRegion] = useState<Region>(journey === "logistics" ? "deliveries" : "overview");
+  const [region, setRegion] = useState<Region>(journey === "logistics" ? "deliveries" : journey === "front_office" ? "quotes" : "overview");
   const [commercial, setCommercial] = useState<CommercialDeskData | null>(null);
   const [commercialError, setCommercialError] = useState("");
   const [editing, setEditing] = useState<PersonalEntry | null>(null);
@@ -56,7 +58,12 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const logisticsRole = journey === "logistics";
   const quickRole = salesRole || logisticsRole;
   const deliveryRole = commercialRole || logisticsRole;
-  const personalTools = commercialRole || quickRole;
+  const frontOfficeRole = journey === "front_office";
+  const quoteRole = frontOfficeRole || commercialRole || salesRole || journey === "operations";
+  const personalTools = commercialRole || quickRole || frontOfficeRole;
+  const [quoteData,setQuoteData] = useState<QuoteData | null>(null);
+  const [quoteError,setQuoteError] = useState("");
+  const [quoteFocus,setQuoteFocus] = useState<string | null>(null);
   const [deliveryData,setDeliveryData] = useState<DeliveryData | null>(null);
   const [deliveryError,setDeliveryError] = useState("");
   const [deliveryRequest,setDeliveryRequest] = useState<CommercialRequest | null>(null);
@@ -70,7 +77,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" || journey === "sales" || journey === "logistics" ? workspaceCategories[journey] : fallbackCategories;
+  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" || journey === "sales" || journey === "logistics" || journey === "front_office" ? workspaceCategories[journey] : fallbackCategories;
 
   useEffect(() => {
     let active = true;
@@ -91,8 +98,17 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     if (deliveryRole) accessRequest<DeliveryData>("delivery-desk").then((data) => {
       if (active) {setDeliveryData(data);setDeliveryError("");}
     }).catch((failure: unknown) => { if (active) setDeliveryError(accessError(failure)); });
+    if (quoteRole) accessRequest<QuoteData>("quote-desk").then((data) => {
+      if (active) {setQuoteData(data);setQuoteError("");}
+    }).catch((failure: unknown) => { if (active) setQuoteError(accessError(failure)); });
     return () => { active = false; };
-  }, [onExpired, retry, deliveryRole]);
+  }, [onExpired, retry, deliveryRole, quoteRole]);
+
+  async function reloadQuotes() {
+    setQuoteData(await accessRequest<QuoteData>("quote-desk"));
+    setQuoteError("");
+    void reloadCommercial().catch(()=>{});
+  }
 
   async function reloadDeliveries() {
     const [data,requests] = await Promise.all([
@@ -113,6 +129,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
 
   function navigate(destination: Region, section?: SharedView) {
     setRegion(destination);
+    setQuoteFocus(null);
     setDeliveryRequest(null);
     setQuick(false);
     setLogged(false);
@@ -174,6 +191,8 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         <button type="button" aria-pressed={region === "overview"} disabled={busy} onClick={() => navigate("overview")}>
           <LayoutDashboard size={16} aria-hidden="true" /> Vue d’ensemble
         </button>
+        {quoteRole && (quoteData?.teamId || frontOfficeRole) && <button type="button" aria-pressed={region === "quotes"} disabled={busy}
+          onClick={() => navigate("quotes")}>Devis</button>}
         {deliveryRole && <button type="button" aria-pressed={region === "deliveries"} disabled={busy}
           onClick={() => navigate("deliveries")}>{commercialRole ? "Planning livraisons" : "Livraisons"}</button>}
         <button type="button" aria-pressed={region === "personal"} disabled={busy} onClick={() => navigate("personal")}>
@@ -204,6 +223,11 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         </div>}
         <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
         </>
+        : region === "quotes" ? (quoteData?.teamId
+          ? <QuoteDesk key={quoteFocus ?? "quotes"} data={quoteData} selectedId={quoteFocus} reload={reloadQuotes} onExpired={onExpired} />
+          : quoteError ? <p className="form-notice" role="alert">{quoteError}{" "}
+            <button type="button" className="text-button" onClick={()=>setRetry((value)=>value+1)}>Réessayer</button></p>
+          : <p>{quoteData ? "L’équipe Coordination commerciale doit être attribuée à votre compte." : "Chargement des devis…"}</p>)
         : region === "deliveries" ? (deliveryData?.teamId
           ? <DeliveryDesk key={deliveryRequest?.id ?? "delivery-desk"} data={deliveryData} request={deliveryRequest}
             reload={reloadDeliveries} onExpired={onExpired} availability={()=>navigate("calendar")} />
@@ -213,6 +237,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         : region === "team" ? <>{teamTasks ?? <p>Aucune équipe ne vous est attribuée.</p>}</>
         : region === "commercial" ? (commercial?.teamId
           ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired}
+              openQuote={quoteRole ? (request)=>{navigate("quotes");setQuoteFocus(request.id);} : undefined}
               dispatched={new Set((deliveryData?.runs ?? []).map((run)=>run.request_id).filter((id): id is string=>!!id))}
               planDelivery={commercial.lead ? (request)=>{navigate("deliveries");setDeliveryRequest(request);} : undefined} />
           : commercialError ? <p className="form-notice" role="alert">{commercialError}{" "}

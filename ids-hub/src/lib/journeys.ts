@@ -26,8 +26,8 @@ export const journeys = {
   },
   front_office: {
     label: "Front Office",
-    title: "Suivre les demandes clients",
-    description: "Gardez une vue sur les relances de devis, les suites à donner aux commandes et les informations à transmettre à l’équipe.",
+    title: "Gardez le fil des demandes clients",
+    description: "Dans Devis, recevez les demandes commerciales, demandez les informations manquantes et transmettez les documents. Suivez les relances et commandes dans le même dossier. Vos tâches, projets et activités restent dans Mon espace."
   },
   sales: {
     label: "Commercial",

@@ -6,8 +6,8 @@ import { commercialKinds, commercialStatuses, type CommercialDeskData, type Comm
 type Actions = { reload: () => Promise<void>; onExpired: (message?: string) => void };
 const dateLabel = new Intl.DateTimeFormat("fr-TN", { dateStyle: "medium", timeZone: "UTC" });
 
-export function CommercialDesk({ data, reload, onExpired, planDelivery, dispatched }: Actions & {
-  data: CommercialDeskData; planDelivery?: (request: CommercialRequest) => void; dispatched?: ReadonlySet<string>;
+export function CommercialDesk({ data, reload, onExpired, planDelivery, dispatched, openQuote }: Actions & {
+  data: CommercialDeskData; planDelivery?: (request: CommercialRequest) => void; dispatched?: ReadonlySet<string>; openQuote?: (request: CommercialRequest) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("active");
@@ -68,14 +68,14 @@ export function CommercialDesk({ data, reload, onExpired, planDelivery, dispatch
     </form>}
     <div className="direction-shared-list">{requests.map((request) =>
       <RequestCard key={request.id + request.status + request.odoo_reference + request.scheduled_on + request.reply}
-        request={request} lead={request.kind === "quote" ? data.quotes : data.lead} showRequester={data.lead || data.quotes} planDelivery={planDelivery} dispatched={dispatched?.has(request.id)} reload={reload} onExpired={onExpired} />)}
+        request={request} lead={request.kind !== "quote" && data.lead} showRequester={data.lead || data.quotes} planDelivery={planDelivery} openQuote={openQuote} dispatched={dispatched?.has(request.id)} reload={reload} onExpired={onExpired} />)}
       {!requests.length && <p>Aucune demande à afficher.</p>}
     </div>
   </section>;
 }
 
-function RequestCard({ request, lead, showRequester, reload, onExpired, planDelivery, dispatched }: Actions & {
-  request: CommercialRequest; lead: boolean; showRequester: boolean; planDelivery?: (request: CommercialRequest) => void; dispatched?: boolean;
+function RequestCard({ request, lead, showRequester, reload, onExpired, planDelivery, dispatched, openQuote }: Actions & {
+  request: CommercialRequest; lead: boolean; showRequester: boolean; planDelivery?: (request: CommercialRequest) => void; dispatched?: boolean; openQuote?: (request: CommercialRequest) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,6 +115,8 @@ function RequestCard({ request, lead, showRequester, reload, onExpired, planDeli
       <time dateTime={request.scheduled_on}>Livraison prévue · {dateLabel.format(new Date(request.scheduled_on))}</time>
     </div>}
     {request.reply && <p className="team-task-description">{request.reply}</p>}
+    {request.kind === "quote" && openQuote && <button className="text-button direction-inline-action" type="button"
+      onClick={()=>openQuote(request)}>Ouvrir le dossier de devis</button>}
     {lead && delivery && planDelivery && (request.status !== "done" || dispatched) && <button className="text-button direction-inline-action" type="button" onClick={()=>planDelivery(request)}>
       {dispatched ? "Voir le planning" : "Affecter la livraison"}
     </button>}

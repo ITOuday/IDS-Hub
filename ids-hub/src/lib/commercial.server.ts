@@ -50,7 +50,8 @@ export async function commercialRequest(action: string, input: Record<string, un
   const resource = "ids_commercial_requests?id=eq." + input.id + filter;
   const [request] = await json<Array<{ kind: string }>>(await rest(resource + "&select=kind"));
   if (!request) throw new WorkspaceError(404, "Cette demande n’est pas disponible.");
-  if (request.kind === "quote" ? !quotes : !lead) throw new WorkspaceError(403, "Cette demande est réservée à son responsable.");
+  if (request.kind === "quote") throw new WorkspaceError(403, "Traitez les demandes de devis depuis l’espace Devis.");
+  if (!lead) throw new WorkspaceError(403, "Cette demande est réservée à son responsable.");
   const ref = request.kind === "delivery" ? "" : clean(input.odooReference,120);
   if (request.kind !== "delivery" && input.status === "done" && !ref) {
     throw new WorkspaceError(400, "Indiquez la référence Odoo avant de clôturer cette demande.");

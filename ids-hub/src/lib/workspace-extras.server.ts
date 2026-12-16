@@ -25,7 +25,7 @@ function fileId(value: unknown): value is string {
   return typeof value === "string" && uuid.test(value);
 }
 
-function signedUrl(value: string | undefined, origin: string, prefix: string) {
+export function signedUrl(value: string | undefined, origin: string, prefix: string) {
   if (!value) throw new WorkspaceError(503, "Le lien de fichier est indisponible.");
   const path = value.startsWith("/object/") ? "/storage/v1" + value : value;
   const url = new URL(path, origin);
