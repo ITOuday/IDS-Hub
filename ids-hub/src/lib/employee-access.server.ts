@@ -1,3 +1,4 @@
+import { calendarRequest, parsePlanning, PlanningError } from "./planning.server";
 import { runExtras } from "./workspace-extras.server";
 import { runWorkspace, WorkspaceError } from "./workspaces.server";
 import { isJourney, type EmployeeSession } from "./journeys";
@@ -96,13 +97,15 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
   const action = url.pathname.slice(basePath.length + 1);
   const readSession = action === "session" && request.method === "GET";
   const readTeam = action === "team-work" && request.method === "GET";
+  const readCalendar = action === "team-calendar" && request.method === "GET";
+  const writeCalendar = ["availability-add", "availability-remove"].includes(action);
   const readEmployees = action === "employee-directory" && request.method === "GET";
   const readWorkspace = action === "workspaces" && request.method === "GET";
   const readExtras = action === "workspace-extras" && request.method === "GET";
   const writeExtras = ["it-request", "it-status", "file-prepare", "file-finish", "file-download"].includes(action);
   const writeWorkspace = ["personal-work", "personal-status", "shared-work", "shared-edit", "shared-state"].includes(action);
-  const write = request.method === "POST" && (writeWorkspace || writeExtras || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
-  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !write) return respond({ message: "Page introuvable." }, 404);
+  const write = request.method === "POST" && (writeWorkspace || writeExtras || writeCalendar || ["sign-in", "sign-out", "complete", "employees", "tasks", "task-status", "employee-update"].includes(action));
+  if (!readSession && !readTeam && !readEmployees && !readWorkspace && !readExtras && !readCalendar && !write) return respond({ message: "Page introuvable." }, 404);
   if (write && (
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
@@ -172,6 +175,18 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
         Prefer: "return=representation",
       },
     });
+    if (readCalendar || writeCalendar) {
+      const input = readCalendar ? Object.fromEntries(url.searchParams) : await readBody(request);
+      const result = await calendarRequest(action, input, rest);
+      if (result.status === 409) throw new AccessError(409, "Ce créneau existe déjà.");
+      if (result.status === 403) throw new AccessError(403, "Ce calendrier n’est pas accessible.");
+      if (!result.ok) throw new AccessError(503, "Le calendrier est momentanément indisponible.");
+      const rows = await result.json() as unknown[];
+      if (action === "availability-remove" && !rows.length) {
+        throw new AccessError(404, "Ce créneau ne vous appartient pas ou a déjà été retiré.");
+      }
+      return respond({ entries: rows });
+    }
     if (readWorkspace || writeWorkspace || readExtras || writeExtras) {
       const privilegedRest = (path: string, init?: RequestInit) => fetch(settings.origin + "/rest/v1/" + path, {
         ...init,
@@ -193,7 +208,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       const [teams, memberships, tasks] = await Promise.all([
         rest("ids_teams?select=id,name&order=name"),
         rest("ids_team_memberships?select=team_id,user_id,display_name,membership_role,is_active&order=display_name"),
-        rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status&order=created_at.desc"),
+        rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status,priority,starts_on,steps&order=created_at.desc"),
       ]);
       if (!teams.ok || !memberships.ok || !tasks.ok) {
         throw new AccessError(503, "L’espace équipe est momentanément indisponible.");
@@ -219,9 +234,9 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
         || !title || title.length > 120 || description.length > 1600) {
         throw new AccessError(400, "Vérifiez le titre, le destinataire et l’échéance.");
       }
-      const result = await rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status", {
+      const result = await rest("ids_team_tasks?select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status,priority,starts_on,steps", {
         method: "POST",
-        body: JSON.stringify({ team_id: teamId, assignee_id: assigneeId, shared_with_id: sharedWithId, title, description, due_on: dueOn }),
+        body: JSON.stringify({ team_id: teamId, assignee_id: assigneeId, shared_with_id: sharedWithId, title, description, due_on: dueOn, ...parsePlanning(input) }),
       });
       if (result.status === 401 || result.status === 403) {
         throw new AccessError(403, "Seul le responsable de cette équipe peut créer une tâche.");
@@ -237,7 +252,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       if (typeof input.taskId !== "string" || !uuidPattern.test(input.taskId) || !isTaskStatus(input.status)) {
         throw new AccessError(400, "Vérifiez le statut de la tâche.");
       }
-      const result = await rest("ids_team_tasks?id=eq." + input.taskId + "&select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status", {
+      const result = await rest("ids_team_tasks?id=eq." + input.taskId + "&select=id,team_id,assignee_id,shared_with_id,title,description,due_on,status,priority,starts_on,steps", {
         method: "PATCH", body: JSON.stringify({ status: input.status }),
       });
       if (!result.ok) throw new AccessError(503, "Le statut n’a pas pu être enregistré. Réessayez.");
@@ -359,6 +374,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
     }
     return respond({ email }, 201);
   } catch (error) {
+    if (error instanceof PlanningError) return respond({ message: error.message }, 400);
     if (error instanceof AccessError || error instanceof WorkspaceError) return respond({ message: error.message }, error.status);
     return respond({ message: "Le service de connexion est momentanément indisponible." }, 503);
   }

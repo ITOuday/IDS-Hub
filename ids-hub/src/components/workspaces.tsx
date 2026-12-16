@@ -1,3 +1,7 @@
+import { planningInput } from "@/lib/planning";
+import { PlanDetails, PlanFields } from "./planning-fields";
+import { TeamCalendar } from "./team-calendar";
+import type { TeamWorkspaceData } from "@/lib/team-work";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarDays, ChevronRight, FolderKanban, Headphones, LayoutDashboard, Lightbulb, ListChecks, Megaphone, Monitor, Plus, Video } from "lucide-react";
 import { DashboardOverview } from "./dashboard-overview";
@@ -10,7 +14,7 @@ import {
   type PersonalEntry, type SharedEntry, type SharedKind, type WorkspaceData,
 } from "@/lib/workspaces";
 
-type Region = "overview" | "personal" | "shared" | "support";
+type Region = "overview" | "personal" | "shared" | "support" | "calendar";
 type SharedView = "projects" | "planning" | "ideas" | "review";
 type FormMode = "task" | "activity" | SharedKind;
 
@@ -27,11 +31,12 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("fr-TN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 }
 
-export function Workspaces({ journey, onExpired, teamTasks, assignedTasks }: {
+export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamData }: {
   journey: string;
   onExpired: (message?: string) => void;
   teamTasks: ReactNode;
   assignedTasks: TeamTask[];
+  teamData: TeamWorkspaceData | null;
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
   const [region, setRegion] = useState<Region>("overview");
@@ -97,7 +102,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks }: {
     event.preventDefault();
     if (!mode) return;
     const fields = new FormData(event.currentTarget);
-    const base = { title: fields.get("title"), details: fields.get("details"), dueOn: fields.get("dueOn") || null };
+    const base = { title: fields.get("title"), details: fields.get("details"), dueOn: fields.get("dueOn") || null, ...planningInput(fields) };
     const personal = mode === "task" || mode === "activity";
     void run(personal ? "personal-work" : "shared-work", personal
       ? { ...base, kind: mode, category: fields.get("category") }
@@ -130,6 +135,9 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks }: {
         {workspace.sharedTeamId && <button type="button" aria-pressed={region === "shared"} disabled={busy} onClick={() => navigate("shared")}>
           <FolderKanban size={16} aria-hidden="true" /> Marketing & Digitalisation
         </button>}
+        <button type="button" aria-pressed={region === "calendar"} disabled={busy} onClick={() => navigate("calendar")}>
+          <CalendarDays size={16} aria-hidden="true" /> Calendrier
+        </button>
         <button type="button" aria-pressed={region === "support"} disabled={busy} onClick={() => navigate("support")}>
           <Headphones size={16} aria-hidden="true" /> Support IT
         </button>
@@ -139,6 +147,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks }: {
           onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
       </p>}
       {region === "overview" ? <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} navigate={navigate} />
+        : region === "calendar" ? <TeamCalendar data={teamData} workspace={workspace} onExpired={onExpired} />
         : region === "support" ? (
           extras ? <ItDesk data={extras} onChange={reloadExtras} onExpired={onExpired} />
             : <p role="status">{extrasError || "Chargement du support informatique…"}{" "}
@@ -239,6 +248,7 @@ function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selected
         {mode !== "activity" && mode !== "idea" && <label className="team-field">Échéance
           <input name="dueOn" type="date" defaultValue={initial?.due_on ?? ""} />
         </label>}
+        {["task", "project", "campaign"].includes(mode) && <PlanFields initial={initial} project={mode === "project" || mode === "campaign"} />}
         {mode === "content" && projects && <label className="team-field">Projet ou campagne
           <select name="projectId" defaultValue=""><option value="">Aucun</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -259,6 +269,7 @@ function PersonalList({ title, items, busy, onStatus }: {
     {items.length === 0 && <p className="team-empty">Aucun élément dans cette rubrique.</p>}
     {items.map((entry) => <article key={entry.id} className="team-task">
       <h4>{entry.title}</h4>
+      <PlanDetails item={entry} />
       {entry.details && <p className="team-task-description">{entry.details}</p>}
       <div className="team-task-meta">
         {entry.due_on && <time dateTime={entry.due_on}>Échéance · {formatDate(entry.due_on)}</time>}
@@ -299,6 +310,7 @@ function SharedCard({ item, workspace, busy, run, files, allowFiles, reloadFiles
         {item.due_on && <time dateTime={item.due_on}>Échéance · {formatDate(item.due_on)}</time>}
         {project && <span>{project.title}</span>}
       </div>
+      <PlanDetails item={item} project={item.kind === "project" || item.kind === "campaign"} />
       {link ? <p><a className="text-button" href={link} target="_blank" rel="noreferrer">Ouvrir le brouillon</a></p>
         : item.details && <p className="team-task-description">{item.details}</p>}
       {linkedContent.length > 0 && <ul className="direction-history" aria-label="Contenus liés">
@@ -315,7 +327,7 @@ function SharedCard({ item, workspace, busy, run, files, allowFiles, reloadFiles
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
           void run("shared-edit", { id: item.id, title: fields.get("title"), details: fields.get("details"),
-            dueOn: fields.get("dueOn") || null }).then((success) => { if (success) setEditing(false); });
+            dueOn: fields.get("dueOn") || null, ...planningInput(fields) }).then((success) => { if (success) setEditing(false); });
         }} />}
       {!content && editable && <button type="button" className="text-button direction-inline-action" disabled={busy}
         onClick={() => change(item.status === "open" ? "complete" : "reopen")}>

@@ -1,3 +1,5 @@
+import { planningInput } from "@/lib/planning";
+import { PlanDetails, PlanFields } from "./planning-fields";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Plus, RefreshCw } from "lucide-react";
 import { accessError, accessRequest, AccessRequestError } from "@/lib/access-client";
@@ -47,7 +49,7 @@ export function TeamWorkspace({ data, onChange, onExpired, onRefresh }: Props) {
     void run(async () => {
       const { task } = await accessRequest<{ task: TeamTask }>("tasks", {
         teamId, assigneeId: fields.get("assignee"), sharedWithId: fields.get("shareWith") || null,
-        title: fields.get("title"), description: fields.get("description"), dueOn: fields.get("dueOn") || null,
+        title: fields.get("title"), description: fields.get("description"), dueOn: fields.get("dueOn") || null, ...planningInput(fields),
       });
       onChange({ ...data, tasks: [task, ...data.tasks] });
       form.reset();
@@ -112,6 +114,7 @@ export function TeamWorkspace({ data, onChange, onExpired, onRefresh }: Props) {
                   .map((member) => <option value={member.user_id} key={member.user_id}>{member.display_name}</option>)}
               </select>
             </label>}
+          <PlanFields />
           <button type="submit" className="sign-in-button" disabled={pending}>
             {pending ? "Enregistrement…" : "Créer la tâche"} <ArrowRight size={16} />
           </button>
@@ -145,6 +148,7 @@ function TaskList({ title, tasks, empty, pending, onStatusChange, nameFor }: Tas
       {tasks.map((task) => (
         <article className="team-task" key={task.id}>
           <h4>{task.title}</h4>
+          <PlanDetails item={task} />
           {task.description && <p className="team-task-description">{task.description}</p>}
           <div className="team-task-meta">
             {nameFor?.(task.assignee_id) && <span>{nameFor(task.assignee_id)}</span>}

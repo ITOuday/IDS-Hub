@@ -1,3 +1,4 @@
+import type { Planning } from "./planning";
 export const taskStatusLabels = {
   todo: "À faire",
   in_progress: "En cours",
@@ -18,7 +19,7 @@ export type TeamMembership = {
   is_active: boolean;
 };
 
-export type TeamTask = {
+export type TeamTask = Planning & {
   id: string;
   team_id: string;
   assignee_id: string;

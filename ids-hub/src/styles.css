@@ -413,3 +413,29 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 .ids-file-add input { width: 100%; font-size: 11px; }
 .ids-file-add small { grid-column: 1 / -1; font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 @media(max-width:680px) { .ids-dashboard-layout { grid-template-columns: 1fr; } .ids-dashboard-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+.ids-plan-fields { border: 1px solid var(--border); border-radius: 5px; padding: 9px 12px; margin: 12px 0; }
+.ids-plan-fields summary, .ids-plan-details summary { color: var(--primary); cursor: pointer; font-size: 13px; }
+.ids-plan-fields .team-form-row { margin-top: 10px; }
+.ids-plan-details { margin: 8px 0; font-size: 12px; }
+.ids-plan-details ol { list-style: decimal; margin: 5px 0; padding-left: 22px; overflow-wrap: anywhere; }
+.ids-priority { padding: 2px 6px; border-radius: 4px; background: var(--paper); }
+.ids-priority[data-level="urgent"] { background: oklch(.93 .05 25); color: oklch(.40 .16 25); }
+.ids-priority[data-level="high"] { background: oklch(.94 .05 80); color: oklch(.40 .10 66); }
+.ids-calendar-add { width: auto; gap: 8px; }
+.ids-calendar-scroll { overflow-x: auto; margin-top: 14px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); }
+.ids-calendar-grid { width: 100%; min-width: 730px; border-collapse: collapse; font-size: 12px; }
+.ids-calendar-grid th { font-weight: 620; text-align: left; }
+.ids-calendar-grid thead { background: var(--paper-deep); }
+.ids-calendar-grid :is(th, td) { padding: 8px; border: 1px solid var(--border); vertical-align: top; }
+.ids-calendar-grid th[scope="row"] { min-width: 125px; }
+.ids-calendar-grid td { min-width: 80px; }
+.ids-calendar-empty { color: var(--muted-foreground); font-size: 10px; }
+.ids-calendar-slot { position: relative; display: grid; gap: 2px; padding: 4px 17px 4px 5px; margin-bottom: 5px; background: var(--paper-deep); border-radius: 4px; font-size: 10px; }
+.ids-calendar-slot[data-state="available"] { background: oklch(.94 .045 157); color: oklch(.39 .09 157); }
+.ids-calendar-slot[data-state="busy"] { background: oklch(.94 .05 80); color: oklch(.40 .10 66); }
+.ids-calendar-slot[data-state="away"] { background: oklch(.93 .05 25); color: oklch(.40 .16 25); }
+.ids-calendar-slot button { position: absolute; right: 3px; top: 3px; color: inherit; background: transparent; }
+.ids-calendar-all-day { display: flex; align-items: center; gap: 7px; margin: 4px 0 12px; font-size: 13px; }
+.ids-calendar-agenda { margin-top: 15px; }
+.ids-calendar-agenda li { display: flex; gap: 10px; padding: 7px 0; }

@@ -1,3 +1,4 @@
+import { parsePlanning } from "./planning.server";
 import { sharedKinds, workspaceCategories } from "./workspaces";
 import type { SharedEntry } from "./workspaces";
 
@@ -58,10 +59,10 @@ export async function runWorkspace(action: string, input: Record<string, unknown
   if (action === "workspaces") {
     const [team, personal] = await Promise.all([
       teamContext(context),
-      rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,created_at&order=created_at.desc").then((r) => result<unknown[]>(r)),
+      rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,priority,starts_on,steps,created_at&order=created_at.desc").then((r) => result<unknown[]>(r)),
     ]);
     const [shared, events] = team.teamId ? await Promise.all([
-      rest("ids_collaboration_items?select=id,creator_id,kind,title,details,due_on,status,project_id&team_id=eq." + team.teamId
+      rest("ids_collaboration_items?select=id,creator_id,kind,title,details,due_on,status,priority,starts_on,steps,project_id&team_id=eq." + team.teamId
         + "&order=created_at.desc").then((r) => result<unknown[]>(r)),
       rest("ids_collaboration_events?select=id,item_id,status,note,created_at,ids_collaboration_items!inner()&ids_collaboration_items.team_id=eq."
         + team.teamId + "&order=created_at.desc").then((r) => result<unknown[]>(r)),
@@ -76,7 +77,7 @@ export async function runWorkspace(action: string, input: Record<string, unknown
     }
     const entry = fields(input);
     return result(await rest("ids_personal_work", {
-      method: "POST", body: JSON.stringify({ ...entry, due_on: kind === "task" ? entry.due_on : null, kind, category }),
+      method: "POST", body: JSON.stringify({ ...entry, due_on: kind === "task" ? entry.due_on : null, ...(kind === "task" ? parsePlanning(input) : {}), kind, category }),
     }));
   }
 
@@ -110,7 +111,7 @@ export async function runWorkspace(action: string, input: Record<string, unknown
     }
     return result(await rest("ids_collaboration_items", {
       method: "POST",
-      body: JSON.stringify({ ...fields(input), team_id: team.teamId, kind, status: kind === "content" ? "draft" : "open", project_id: projectId }),
+      body: JSON.stringify({ ...fields(input), ...parsePlanning(input), team_id: team.teamId, kind, status: kind === "content" ? "draft" : "open", project_id: projectId }),
     }));
   }
 
@@ -122,9 +123,10 @@ export async function runWorkspace(action: string, input: Record<string, unknown
 
   if (action === "shared-edit") {
     const entry = fields(input);
-    return result(await privilegedRest("rpc/ids_edit_collaboration_item", {
+    const plan = parsePlanning(input);
+    return result(await privilegedRest("rpc/ids_edit_collaboration_plan", {
       method: "POST",
-      body: JSON.stringify({ work_id: item.id, actor: userId, new_title: entry.title, new_details: entry.details, new_due: entry.due_on }),
+      body: JSON.stringify({ work_id: item.id, actor: userId, new_title: entry.title, new_details: entry.details, new_due: entry.due_on, new_start: plan.starts_on, new_priority: plan.priority, new_steps: plan.steps }),
     }));
   }
 

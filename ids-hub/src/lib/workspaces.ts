@@ -1,3 +1,4 @@
+import type { Planning } from "./planning";
 export const workspaceCategories = {
   digital: [
     ["digital", "Projets digitaux", "Sites web, applications et automatisations"],
@@ -32,7 +33,7 @@ export const sharedStates = {
 
 export type SharedKind = keyof typeof sharedKinds;
 export type SharedState = keyof typeof sharedStates;
-export type PersonalEntry = {
+export type PersonalEntry = Planning & {
   id: string;
   kind: "task" | "activity";
   title: string;
@@ -42,7 +43,7 @@ export type PersonalEntry = {
   status: "open" | "done";
   created_at: string;
 };
-export type SharedEntry = {
+export type SharedEntry = Planning & {
   id: string;
   creator_id: string;
   kind: SharedKind;
