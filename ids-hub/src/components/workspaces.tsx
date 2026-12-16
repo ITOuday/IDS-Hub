@@ -1,3 +1,4 @@
+import { QuickSalesLog } from "./quick-sales-log";
 import { CommercialDesk } from "./commercial-desk";
 import { PersonalPlanning } from "./personal-planning";
 import type { CommercialDeskData } from "@/lib/commercial";
@@ -19,7 +20,7 @@ import {
 
 type Region = "overview" | "personal" | "shared" | "support" | "calendar" | "team" | "commercial" | "personal-calendar" | "report";
 type SharedView = "projects" | "planning" | "ideas" | "review";
-type FormMode = "task" | "activity" | "personal-project" | SharedKind;
+type FormMode = "task" | "activity" | "personal-project" | "objective" | "appointment" | SharedKind;
 
 const sharedViews = [
   { id: "projects", title: "Projets & campagnes", icon: FolderKanban },
@@ -47,6 +48,10 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [commercialError, setCommercialError] = useState("");
   const [editing, setEditing] = useState<PersonalEntry | null>(null);
   const commercialRole = journey === "sales_coordination";
+  const salesRole = journey === "sales";
+  const personalTools = commercialRole || salesRole;
+  const [quick, setQuick] = useState(false);
+  const [logged, setLogged] = useState(false);
   const [extras, setExtras] = useState<WorkspaceExtras | null>(null);
   const [extrasError, setExtrasError] = useState("");
   const [view, setView] = useState<SharedView>("projects");
@@ -55,7 +60,7 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" ? workspaceCategories[journey] : fallbackCategories;
+  const groups = journey === "digital" || journey === "marketing" || journey === "sales_coordination" || journey === "sales" ? workspaceCategories[journey] : fallbackCategories;
 
   useEffect(() => {
     let active = true;
@@ -87,6 +92,8 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
 
   function navigate(destination: Region, section?: SharedView) {
     setRegion(destination);
+    setQuick(false);
+    setLogged(false);
     if (section && destination === "shared") setView(section);
     setMode(null);
     setEditing(null);
@@ -118,9 +125,10 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
     if (!mode) return;
     const fields = new FormData(event.currentTarget);
     const base = { title: fields.get("title"), details: fields.get("details"), dueOn: fields.get("dueOn") || null, ...planningInput(fields) };
-    const personal = mode === "task" || mode === "activity" || mode === "personal-project";
+    const personal = mode === "task" || mode === "activity" || mode === "personal-project" || mode === "objective" || mode === "appointment";
     void run(personal ? (editing ? "personal-edit" : "personal-work") : "shared-work", personal
-      ? { ...base, id: editing?.id, kind: mode === "personal-project" ? "project" : mode, category: fields.get("category") }
+      ? { ...base, id: editing?.id, kind: mode === "personal-project" ? "project" : mode, category: fields.get("category"),
+        eventDay: fields.get("eventDay"), eventTime: fields.get("eventTime"), target: fields.get("target"), progress: fields.get("progress") }
       : { ...base, kind: mode, projectId: fields.get("projectId") || null },
     ).then((success) => { if (success) { setMode(null); setEditing(null); } });
   }
@@ -164,7 +172,14 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
         <button className="text-button" type="button" disabled={busy}
           onClick={() => { setError(""); setRetry((value) => value + 1); }}>Actualiser</button>
       </p>}
-      {region === "overview" ? <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
+      {region === "overview" ? <>
+        {salesRole && <div className="direction-actions ids-calendar-agenda">
+          <button type="button" className="sign-in-button" onClick={() => { navigate("personal"); setQuick(true); }}>
+            <Plus size={16} /> Consigner une activité
+          </button>
+        </div>}
+        <DashboardOverview data={workspace} extras={extras} assignedTasks={assignedTasks} commercial={commercial} navigate={navigate} />
+        </>
         : region === "team" ? <>{teamTasks ?? <p>Aucune équipe ne vous est attribuée.</p>}</>
         : region === "commercial" ? (commercial?.teamId
           ? <CommercialDesk data={commercial} reload={reloadCommercial} onExpired={onExpired} />
@@ -185,13 +200,31 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             </p>
         ) : region === "personal" ? (
         <>
-          {commercialRole && <div className="direction-actions ids-calendar-agenda">
+          {personalTools && <div className="direction-actions ids-calendar-agenda">
             <button type="button" className="text-button" onClick={() => navigate("personal-calendar")}>Calendrier personnel</button>
             <button type="button" className="text-button" onClick={() => navigate("report")}>Rapports personnels</button>
           </div>}
+          {salesRole && <section className="ids-sales-quick">
+            <div className="direction-actions">
+              <button type="button" className="sign-in-button" disabled={busy} aria-expanded={quick}
+                onClick={() => { setQuick(!quick); setMode(null); setEditing(null); setLogged(false); }}>
+                <Plus size={16} /> Consigner une activité
+              </button>
+              <button type="button" className="text-button" disabled={busy}
+                onClick={() => { setQuick(false); setLogged(false); setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>
+                Planifier une activité
+              </button>
+            </div>
+            {quick && <QuickSalesLog busy={busy} cancel={() => setQuick(false)} submit={(values) => {
+              void run("personal-work", values).then((success) => {
+                if (success) { setQuick(false); setLogged(true); setCategory(""); }
+              });
+            }} />}
+            {logged && <p className="access-success" role="status">Activité consignée.</p>}
+          </section>}
           <div className="direction-areas" aria-label="Rubriques de votre espace">
             {groups.map(([key, title, description]) => {
-              const Icon = categoryIcons[key];
+              const Icon = categoryIcons[key as keyof typeof categoryIcons] ?? ListChecks;
               return <button type="button" key={key} disabled={busy} aria-pressed={category === key}
                 onClick={() => { setCategory(category === key ? "" : key); setMode(null); setEditing(null); }}>
                 <span className="ids-area-icon"><Icon size={17} aria-hidden="true" /></span>
@@ -203,25 +236,40 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
             <h2>{groups.find(([key]) => key === category)?.[1] ?? "Mon travail"}</h2>
             <div className="direction-actions">
               {category && <button className="text-button" type="button" onClick={() => { setCategory(""); setMode(null); setEditing(null); }}>Toutes les rubriques</button>}
-              {commercialRole && <button type="button" className="text-button" disabled={busy}
-                onClick={() => { setEditing(null); setMode(mode === "personal-project" ? null : "personal-project"); }}>Projet personnel</button>}
-              <button className="text-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>Consigner une activité</button>
-              <button className="sign-in-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "task" ? null : "task"); }}><Plus size={16} /> Tâche personnelle</button>
+              {salesRole && <button type="button" className="text-button" disabled={busy} onClick={() => {
+                setQuick(false); setEditing(null); setMode(mode === "appointment" ? null : "appointment");
+              }}>Rendez-vous</button>}
+              {salesRole && <button type="button" className="text-button" disabled={busy} onClick={() => {
+                setQuick(false); setEditing(null); setMode(mode === "objective" ? null : "objective");
+              }}>Objectif</button>}
+              {personalTools && <button type="button" className="text-button" disabled={busy}
+                onClick={() => { setQuick(false); setEditing(null); setMode(mode === "personal-project" ? null : "personal-project"); }}>Projet personnel</button>}
+              {!salesRole && <button className="text-button" type="button" disabled={busy} onClick={() => { setEditing(null); setMode(mode === "activity" ? null : "activity"); }}>Consigner une activité</button>}
+              <button className="sign-in-button" type="button" disabled={busy} onClick={() => { setQuick(false); setEditing(null); setMode(mode === "task" ? null : "task"); }}><Plus size={16} /> Tâche personnelle</button>
             </div>
           </div>
           {mode && <EntryForm key={mode + (editing?.id ?? "")} mode={mode} busy={busy} onSubmit={create} options={groups}
-            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined}
+            selectedCategory={editing?.category || category || groups[0][0]} initial={editing ?? undefined} salesRole={salesRole}
             onCancel={() => { setMode(null); setEditing(null); }} />}
           <div className="team-task-columns">
             <PersonalList title="Tâches personnelles" items={visiblePersonal.filter((entry) => entry.kind === "task")}
-              busy={busy} onEdit={commercialRole ? (entry) => { setEditing(entry); setMode("task"); } : undefined}
+              busy={busy} onEdit={personalTools ? (entry) => { setEditing(entry); setMode("task"); } : undefined}
               onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
             <PersonalList title="Activités" items={visiblePersonal.filter((entry) => entry.kind === "activity")} busy={busy}
-              onEdit={commercialRole ? (entry) => { setEditing(entry); setMode("activity"); } : undefined} />
-            {commercialRole && <PersonalList title="Projets personnels" items={visiblePersonal.filter((entry) => entry.kind === "project")}
+              onEdit={personalTools ? (entry) => { setQuick(false); setEditing(entry); setMode("activity"); } : undefined}
+              onStatus={salesRole ? (entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" }) : undefined} />
+            {personalTools && <PersonalList title="Projets personnels" items={visiblePersonal.filter((entry) => entry.kind === "project")}
               busy={busy} onEdit={(entry) => { setEditing(entry); setMode("personal-project"); }}
               onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />}
           </div>
+          {salesRole && <div className="team-task-columns">
+            <PersonalList title="Objectifs" items={visiblePersonal.filter((entry) => entry.kind === "objective")} busy={busy}
+              onEdit={(entry) => { setQuick(false); setEditing(entry); setMode("objective"); }}
+              onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
+            <PersonalList title="Rendez-vous" items={visiblePersonal.filter((entry) => entry.kind === "appointment")} busy={busy}
+              onEdit={(entry) => { setQuick(false); setEditing(entry); setMode("appointment"); }}
+              onStatus={(entry) => void run("personal-status", { id: entry.id, status: entry.status === "open" ? "done" : "open" })} />
+          </div>}
           {!commercialRole && teamTasks}
         </>
       ) : (
@@ -268,16 +316,18 @@ export function Workspaces({ journey, onExpired, teamTasks, assignedTasks, teamD
   );
 }
 
-function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial }: {
+function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selectedCategory, initial, salesRole = false }: {
   mode: FormMode; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onCancel: () => void;
   options?: readonly (readonly [string, string, string])[]; projects?: SharedEntry[];
-  selectedCategory?: string; initial?: SharedEntry | PersonalEntry;
+  selectedCategory?: string; initial?: SharedEntry | PersonalEntry; salesRole?: boolean;
 }) {
+  const personal = initial && "event_on" in initial ? initial : undefined;
   return (
     <form className="team-task-form direction-entry" onSubmit={onSubmit}>
       <fieldset disabled={busy}>
         <legend>{initial ? "Modifier " + initial.title : mode === "personal-project" ? "Nouveau projet personnel" : mode === "task" ? "Nouvelle tâche personnelle"
-          : mode === "activity" ? "Nouvelle activité" : sharedKinds[mode]}</legend>
+          : mode === "activity" ? (salesRole ? "Planifier une activité" : "Nouvelle activité")
+          : mode === "objective" ? "Nouvel objectif" : mode === "appointment" ? "Nouveau rendez-vous" : sharedKinds[mode]}</legend>
         <label className="team-field">Titre<input name="title" required maxLength={120} defaultValue={initial?.title} /></label>
         {options && <label className="team-field">Rubrique<select name="category" defaultValue={selectedCategory}>
           {options.map(([key, title]) => <option value={key} key={key}>{title}</option>)}
@@ -285,10 +335,18 @@ function EntryForm({ mode, busy, onSubmit, onCancel, options, projects, selected
         <label className="team-field">{mode === "content" ? "Brouillon ou lien" : mode === "campaign" ? "Brief, objectifs et produits" : "Description"}
           <textarea name="details" rows={3} maxLength={3000} defaultValue={initial?.details} />
         </label>
-        {mode !== "activity" && mode !== "idea" && <label className="team-field">Échéance
+        {mode !== "activity" && mode !== "appointment" && mode !== "idea" && <label className="team-field">Échéance
           <input name="dueOn" type="date" defaultValue={initial?.due_on ?? ""} />
         </label>}
-        {["task", "project", "campaign", "personal-project"].includes(mode) && <PlanFields initial={initial} project={mode === "project" || mode === "campaign" || mode === "personal-project"} />}
+        {(mode === "appointment" || (mode === "activity" && salesRole)) && <div className="team-form-row">
+          <label className="team-field">Date<input type="date" name="eventDay" required={!initial || mode === "appointment"} defaultValue={personal?.event_on ?? ""} /></label>
+          <label className="team-field">Heure (Tunis)<input type="time" name="eventTime" defaultValue={personal?.event_time?.slice(0,5) ?? ""} /></label>
+        </div>}
+        {mode === "objective" && <div className="team-form-row">
+          <label className="team-field">Cible chiffrée (facultative)<input type="number" name="target" min={1} max={1000000} defaultValue={personal?.objective_target ?? ""} /></label>
+          <label className="team-field">Réalisé<input type="number" name="progress" min={0} max={1000000} defaultValue={personal?.objective_progress ?? 0} /></label>
+        </div>}
+        {["task", "project", "campaign", "personal-project", "objective"].includes(mode) && <PlanFields initial={initial} project={mode === "project" || mode === "campaign" || mode === "personal-project"} />}
         {mode === "content" && projects && <label className="team-field">Projet ou campagne
           <select name="projectId" defaultValue=""><option value="">Aucun</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -313,10 +371,13 @@ function PersonalList({ title, items, busy, onStatus, onEdit }: {
       {entry.details && <p className="team-task-description">{entry.details}</p>}
       <div className="team-task-meta">
         {entry.due_on && <time dateTime={entry.due_on}>Échéance · {formatDate(entry.due_on)}</time>}
-        {entry.kind === "activity" && <time dateTime={entry.created_at}>{formatDate(entry.created_at)}</time>}
+        {entry.event_on && <time dateTime={entry.event_on}>{formatDate(entry.event_on)}{entry.event_time && " · " + entry.event_time.slice(0,5)}</time>}
+        {entry.kind === "activity" && !entry.event_on && <time dateTime={entry.created_at}>{formatDate(entry.created_at)}</time>}
+        {entry.kind === "activity" && entry.event_on && <span>{entry.status === "done" ? "Consignée" : "Planifiée"}</span>}
+        {entry.objective_target && <span>{entry.objective_progress ?? 0} / {entry.objective_target}</span>}
         {onEdit && <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(entry)}>Modifier</button>}
         {onStatus && <button className="text-button" type="button" disabled={busy} onClick={() => onStatus(entry)}>
-          {entry.status === "open" ? "Marquer comme terminé" : "Rouvrir"}
+          {entry.kind === "activity" && entry.status === "open" ? "Consigner comme réalisée" : entry.status === "open" ? "Marquer comme terminé" : "Rouvrir"}
         </button>}
       </div>
     </article>)}

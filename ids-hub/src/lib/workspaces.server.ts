@@ -59,7 +59,7 @@ export async function runWorkspace(action: string, input: Record<string, unknown
   if (action === "workspaces") {
     const [team, personal] = await Promise.all([
       teamContext(context),
-      rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,priority,starts_on,steps,created_at&order=created_at.desc").then((r) => result<unknown[]>(r)),
+      rest("ids_personal_work?select=id,kind,category,title,details,due_on,status,priority,starts_on,steps,created_at,event_on,event_time,objective_target,objective_progress&order=created_at.desc").then((r) => result<unknown[]>(r)),
     ]);
     const [shared, events] = team.teamId ? await Promise.all([
       rest("ids_collaboration_items?select=id,creator_id,kind,title,details,due_on,status,priority,starts_on,steps,project_id&team_id=eq." + team.teamId
@@ -72,11 +72,29 @@ export async function runWorkspace(action: string, input: Record<string, unknown
 
   if (action === "personal-work" || action === "personal-edit") {
     const { kind, category } = input;
-    if ((kind !== "task" && kind !== "activity" && kind !== "project") || typeof category !== "string" || !categories.has(category)) {
+    if ((kind !== "task" && kind !== "activity" && kind !== "project" && kind !== "objective" && kind !== "appointment") || typeof category !== "string" || !categories.has(category)) {
       throw new WorkspaceError(400, "Choisissez une rubrique et un type valides.");
     }
     const entry = fields(input);
-    const values = { ...entry, due_on: kind === "activity" ? null : entry.due_on, ...(kind === "activity" ? {} : parsePlanning(input)), category };
+    const eventDay = kind === "activity" || kind === "appointment" ? input.eventDay || null : null;
+    const eventTime = eventDay ? input.eventTime || null : null;
+    if ((kind === "appointment" && !eventDay) || (eventDay !== null && (typeof eventDay !== "string"
+      || !/^\d{4}-\d{2}-\d{2}$/.test(eventDay) || eventDay.startsWith("0000") || Number.isNaN(Date.parse(eventDay))
+      || new Date(eventDay).toISOString().slice(0, 10) !== eventDay))
+      || (eventTime !== null && (typeof eventTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(eventTime)))) {
+      throw new WorkspaceError(400, "Vérifiez la date et l’heure de l’activité ou du rendez-vous.");
+    }
+    const target = kind === "objective" && input.target ? Number(input.target) : null;
+    const progress = target === null ? null : Number(input.progress ?? 0);
+    if (target !== null && (!Number.isInteger(target) || target < 1 || target > 1000000
+      || !Number.isInteger(progress) || progress! < 0 || progress! > 1000000)) {
+      throw new WorkspaceError(400, "Indiquez un objectif et une progression valides.");
+    }
+    const values = {
+      ...entry, due_on: kind === "activity" || kind === "appointment" ? null : entry.due_on,
+      ...(kind === "activity" || kind === "appointment" ? {} : parsePlanning(input)),
+      category, event_on: eventDay, event_time: eventTime, objective_target: target, objective_progress: progress,
+    };
     if (action === "personal-edit") {
       if (!validId(input.id)) throw new WorkspaceError(400, "Cet élément est indisponible.");
       const updated = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id + "&kind=eq." + kind, {
@@ -85,14 +103,14 @@ export async function runWorkspace(action: string, input: Record<string, unknown
       if (!updated.length) throw new WorkspaceError(404, "Cet élément est indisponible.");
       return updated;
     }
-    return result(await rest("ids_personal_work", { method: "POST", body: JSON.stringify({ ...values, kind }) }));
+    return result(await rest("ids_personal_work", { method: "POST", body: JSON.stringify({ ...values, kind, ...(kind === "activity" && input.logged === true ? { status: "done" } : {}) }) }));
   }
 
   if (action === "personal-status") {
     if (!validId(input.id) || (input.status !== "open" && input.status !== "done")) {
       throw new WorkspaceError(400, "Ce statut n’est pas valide.");
     }
-    const changed = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id + "&kind=in.(task,project)", {
+    const changed = await result<unknown[]>(await rest("ids_personal_work?id=eq." + input.id + "&kind=in.(task,project,activity,objective,appointment)", {
       method: "PATCH", body: JSON.stringify({ status: input.status }),
     }));
     if (!changed.length) throw new WorkspaceError(404, "Cette tâche n’est pas disponible.");

@@ -441,3 +441,11 @@ form .remember-label { display: flex; align-items: center; gap: 8px; font-size: 
 .ids-calendar-agenda li { display: flex; gap: 10px; padding: 7px 0; }
 
 .direction-shared-card h4 > svg { display: inline-block; vertical-align: -2px; margin-right: 3px; color: var(--primary); }
+
+.ids-sales-quick { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); }
+.ids-sales-quick .team-task-form { margin-top: 10px; }
+@media (max-width: 600px) {
+  .ids-sales-quick .direction-actions { align-items: stretch; }
+  .ids-sales-quick .direction-actions button { min-height: 44px; }
+  .ids-sales-quick .team-field :is(input, select, textarea) { font-size: 16px; }
+}

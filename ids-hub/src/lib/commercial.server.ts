@@ -24,17 +24,18 @@ async function json<T>(result: Response): Promise<T> {
   return result.json() as Promise<T>;
 }
 
-export async function commercialRequest(action: string, input: Record<string, unknown>, userId: string, rest: Rest) {
+export async function commercialRequest(action: string, input: Record<string, unknown>, userId: string, journey: string, rest: Rest) {
   const [team] = await json<Array<{ id: string }>>(await rest("ids_teams?select=id&slug=eq.commercial-coordination"));
   if (!team) {
-    if (action === "commercial-desk") return { teamId: null, lead: false, requests: [] };
+    if (action === "commercial-desk") return { teamId: null, lead: false, quotes: false, requests: [] };
     throw new WorkspaceError(403, "Vous n’avez pas accès à cet espace.");
   }
   const [membership] = await json<Array<{ membership_role: string }>>(await rest("ids_team_memberships?select=membership_role&team_id=eq."
     + team.id + "&user_id=eq." + userId + "&is_active=eq.true"));
   const lead = membership?.membership_role === "lead";
+  const quotes = !!membership && journey === "front_office";
   const filter = "&team_id=eq." + team.id;
-  if (action === "commercial-desk") return { teamId: team.id, lead,
+  if (action === "commercial-desk") return { teamId: team.id, lead, quotes,
     requests: await json(await rest("ids_commercial_requests?select=" + fields + filter + "&order=created_at.desc")) };
   if (action === "commercial-create") {
     if (typeof input.kind !== "string" || !Object.hasOwn(commercialKinds, input.kind)) throw new WorkspaceError(400, "Choisissez un type de demande.");
@@ -44,12 +45,12 @@ export async function commercialRequest(action: string, input: Record<string, un
         details: clean(input.details,2000,true), order_reference: clean(input.orderReference,120), due_on: date(input.dueOn) }),
     }));
   }
-  if (!lead) throw new WorkspaceError(403, "Seul le responsable peut traiter une demande.");
   if (typeof input.id !== "string" || !uuid.test(input.id) || typeof input.status !== "string"
     || !Object.hasOwn(commercialStatuses,input.status)) throw new WorkspaceError(400, "Vérifiez le statut.");
   const resource = "ids_commercial_requests?id=eq." + input.id + filter;
   const [request] = await json<Array<{ kind: string }>>(await rest(resource + "&select=kind"));
   if (!request) throw new WorkspaceError(404, "Cette demande n’est pas disponible.");
+  if (request.kind === "quote" ? !quotes : !lead) throw new WorkspaceError(403, "Cette demande est réservée à son responsable.");
   const ref = request.kind === "delivery" ? "" : clean(input.odooReference,120);
   if (request.kind !== "delivery" && input.status === "done" && !ref) {
     throw new WorkspaceError(400, "Indiquez la référence Odoo avant de clôturer cette demande.");

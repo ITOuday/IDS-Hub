@@ -32,7 +32,7 @@ export const journeys = {
   sales: {
     label: "Commercial",
     title: "Préparer vos prochaines actions clients",
-    description: "Organisez vos visites, vos relances de devis et vos actions de prospection. Une visite réalisée pourra être consignée comme activité.",
+    description: "Planifiez vos visites, vos relances et vos objectifs dans Mon espace. Consignez rapidement vos activités après un rendez-vous. Envoyez vos demandes de devis à Nour et vos demandes de bons de livraison, de factures ou de livraisons à Eya.",
   },
   logistics: {
     label: "Logistique",

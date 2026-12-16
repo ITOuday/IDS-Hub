@@ -35,11 +35,11 @@ export function CommercialDesk({ data, reload, onExpired }: Actions & { data: Co
   return <section className="ids-dashboard" aria-labelledby="commercial-title">
     <header className="ids-dashboard-banner">
       <div><h2 id="commercial-title">Demandes commerciales</h2>
-        <p>{data.lead ? "Traitez les demandes et renseignez les références Odoo ou les dates de livraison." : "Demandez un bon de livraison, une facture ou une livraison."}</p>
+        <p>{data.lead || data.quotes ? "Traitez les demandes qui vous sont adressées et renseignez les références Odoo." : "Demandez un devis, un bon de livraison, une facture ou une livraison."}</p>
       </div><FileText size={26} aria-hidden="true" />
     </header>
     <div className="direction-section-header">
-      <h3>{data.lead ? "Demandes de l’équipe" : "Mes demandes"}</h3>
+      <h3>{data.lead ? "Demandes de l’équipe" : data.quotes ? "Devis et mes demandes" : "Mes demandes"}</h3>
       <div className="direction-actions">
         <label className="it-filter">Afficher <select value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="active">En attente</option><option value="all">Toutes</option>
@@ -54,7 +54,7 @@ export function CommercialDesk({ data, reload, onExpired }: Actions & { data: Co
       <fieldset disabled={busy}><legend>Nouvelle demande</legend>
         <div className="team-form-row">
           <label className="team-field">Type<select name="kind">
-            {Object.entries(commercialKinds).map(([kind,label]) => <option key={kind} value={kind}>{label}</option>)}
+            {Object.entries(commercialKinds).map(([kind,label]) => <option key={kind} value={kind}>{label} · {kind === "quote" ? "Nour" : "Eya"}</option>)}
           </select></label>
           <label className="team-field">Client<input name="customer" maxLength={160} required /></label>
           <label className="team-field">Référence de commande (facultative)<input name="orderReference" maxLength={120} /></label>
@@ -66,13 +66,13 @@ export function CommercialDesk({ data, reload, onExpired }: Actions & { data: Co
     </form>}
     <div className="direction-shared-list">{requests.map((request) =>
       <RequestCard key={request.id + request.status + request.odoo_reference + request.scheduled_on + request.reply}
-        request={request} lead={data.lead} reload={reload} onExpired={onExpired} />)}
+        request={request} lead={request.kind === "quote" ? data.quotes : data.lead} showRequester={data.lead || data.quotes} reload={reload} onExpired={onExpired} />)}
       {!requests.length && <p>Aucune demande à afficher.</p>}
     </div>
   </section>;
 }
 
-function RequestCard({ request, lead, reload, onExpired }: Actions & { request: CommercialRequest; lead: boolean }) {
+function RequestCard({ request, lead, showRequester, reload, onExpired }: Actions & { request: CommercialRequest; lead: boolean; showRequester: boolean }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,7 +100,8 @@ function RequestCard({ request, lead, reload, onExpired }: Actions & { request: 
       <span className="it-status" data-state={request.status === "done" ? "resolved" : request.status}>{commercialStatuses[request.status]}</span>
     </div>
     <div className="team-task-meta"><span>{commercialKinds[request.kind]}</span>
-      {lead && <span>{request.requester_name}</span>}
+      <span>{request.kind === "quote" ? "Nour" : "Eya"}</span>
+      {showRequester && <span>{request.requester_name}</span>}
       {request.due_on && <time dateTime={request.due_on}>Souhaitée · {dateLabel.format(new Date(request.due_on))}</time>}
     </div>
     <p className="team-task-description">{request.details}</p>

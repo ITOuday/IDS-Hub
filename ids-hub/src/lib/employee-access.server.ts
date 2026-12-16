@@ -180,7 +180,7 @@ export async function handleEmployeeAccess(request: Request, env: unknown): Prom
       },
     });
     if (readCommercial || writeCommercial) {
-      return respond(await commercialRequest(action, readCommercial ? {} : await readBody(request), user.id, rest));
+      return respond(await commercialRequest(action, readCommercial ? {} : await readBody(request), user.id, account.journey, rest));
     }
     if (readCalendar || writeCalendar) {
       const input = readCalendar ? Object.fromEntries(url.searchParams) : await readBody(request);

@@ -1,5 +1,15 @@
 import type { Planning } from "./planning";
 export const workspaceCategories = {
+  sales: [
+    ["sales", "Vente", "Opportunités et actions commerciales"],
+    ["prospecting", "Prospection", "Nouveaux contacts et relances"],
+    ["visits", "Visites clients", "Rendez-vous et comptes rendus"],
+    ["quotations", "Devis", "Préparation et suivi des offres"],
+    ["clients", "Suivi clients", "Relances et prochaines actions"],
+    ["collections", "Recouvrement", "Échéances et suivi des règlements"],
+    ["samples", "Échantillons", "Demandes et remises de produits"],
+    ["deliveries", "Livraisons urgentes", "Coordination des dépannages"],
+  ],
   sales_coordination: [
     ["coordination", "Coordination commerciale", "Priorités et suivi opérationnel"],
     ["clients", "Suivi clients", "Relances, engagements et dossiers"],
@@ -43,13 +53,17 @@ export type SharedKind = keyof typeof sharedKinds;
 export type SharedState = keyof typeof sharedStates;
 export type PersonalEntry = Planning & {
   id: string;
-  kind: "task" | "activity" | "project";
+  kind: "task" | "activity" | "project" | "objective" | "appointment";
   title: string;
   details: string;
   category: string;
   due_on: string | null;
   status: "open" | "done";
   created_at: string;
+  event_on: string | null;
+  event_time: string | null;
+  objective_target: number | null;
+  objective_progress: number | null;
 };
 export type SharedEntry = Planning & {
   id: string;
